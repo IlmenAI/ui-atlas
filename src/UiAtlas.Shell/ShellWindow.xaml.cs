@@ -120,6 +120,7 @@ public partial class ShellWindow : Window
                 finally { _restoringNavigation = false; }
             }
             UpdateBreadcrumbs();
+            UpdateBackButton();
         });
         Closing += (_, args) =>
         {
@@ -146,6 +147,11 @@ public partial class ShellWindow : Window
     public event EventHandler? ProfileChanged;
     public void Navigate(string route)
     {
+        if (route == "diagnostics" && ActiveProfileId == ExperienceProfileId.Diagnostics)
+        {
+            OpenWorkspaceDiagnostics();
+            return;
+        }
         if (route == "platform-settings")
         {
             Navigate("settings");
@@ -173,7 +179,16 @@ public partial class ShellWindow : Window
     public void OpenWorkspaceDiagnostics()
     {
         if (ActiveProfileId == ExperienceProfileId.Diagnostics)
+        {
+            if (Navigation.FirstOrDefault(item => item.Route == "diagnostics" && item.IsAvailable) is { } item)
+            {
+                SelectNavigation(item);
+                return;
+            }
             ActivateNavigation(new("diagnostics", "Diagnostics", "\uE9D2"));
+            if (_activeRoute == "diagnostics" && NavigationList.SelectedItem is ExperienceNavigationItem { Route: not "diagnostics" })
+                NavigationList.SelectedItem = null;
+        }
     }
     public bool CanChangeWorkspace() => CanLeaveCurrentPage();
     public void SelectWorkspaceProfile(ExperienceProfileId id)
@@ -434,6 +449,10 @@ public partial class ShellWindow : Window
     private DiagnosticsHubView CreateDiagnosticsHubView()
     {
         var view = new DiagnosticsHubView(_applicationDiscovery, _launcher.SupportsFullDiagnosticsWorkspace);
+        view.RecordApplicationRequested += async (_, args) =>
+        {
+            if (NavigateToMaps() is { } maps) await maps.RunUiMapRecordingAsync(args.Target);
+        };
         view.ExploreApplicationRequested += (_, args) =>
         {
             var result = _launcher.OpenAmbientDiagnostics(args.Target);
@@ -451,26 +470,47 @@ public partial class ShellWindow : Window
         {
             if (CanLeaveCurrentPage()) _pageBackNavigation.GoBack();
         }
-        else if (_activeRoute is "platform-home" or "platform-shared" && _host is IShellBusinessUnitHost) Navigate("platform-organization");
-        else if (_activeRoute == "platform-organization" && _host is IShellBusinessUnitHost) Navigate("platform-organizations");
-        else if (_activeRoute == "platform-organizations" && _host is IShellBusinessUnitHost) Navigate("platform-overview");
-        else if (_activeRoute == "platform-unit" && _host is IShellBusinessUnitHost { BusinessUnitLabel: not null })
-            Navigate("platform-home");
-        else if (_routeBack.Count != 0)
+        else if (BackTarget() is { } target)
         {
-            var target = _routeBack.Peek(); _goingBack = true;
-            try { Navigate(target); if (_routeBack.Count != 0 && _activeRoute == target) _routeBack.Pop(); }
+            _goingBack = true;
+            try
+            {
+                Navigate(target);
+                if (_activeRoute == target)
+                {
+                    while (_routeBack.TryPeek(out var route) && !CanNavigateBackTo(route)) _routeBack.Pop();
+                }
+            }
             finally { _goingBack = false; }
         }
-        else if (_host is IShellBusinessUnitHost { BusinessUnitLabel: not null })
-            Navigate(_activeRoute == "platform-unit" ? "platform-home" : "platform-unit");
         UpdateBackButton();
+    }
+
+    private bool CanNavigateBackTo(string route) => route != _activeRoute &&
+        (Navigation.Any(i => i.Route == route && i.IsAvailable) || (route == "diagnostics" && ActiveProfileId == ExperienceProfileId.Diagnostics));
+
+    private string? BackTarget()
+    {
+        if (_host is IShellBusinessUnitHost)
+        {
+            var parent = _activeRoute switch
+            {
+                "platform-home" or "platform-shared" => "platform-organization",
+                "platform-organization" => "platform-organizations",
+                "platform-organizations" => "platform-overview",
+                "platform-unit" => "platform-home",
+                _ => null
+            };
+            if (parent is not null && CanNavigateBackTo(parent)) return parent;
+        }
+        return _routeBack.FirstOrDefault(CanNavigateBackTo) ??
+            (_host is IShellBusinessUnitHost { BusinessUnitLabel: not null } && CanNavigateBackTo("platform-unit") ? "platform-unit" : null);
     }
 
     private void UpdateBackButton()
     {
         if (BackButton is not null)
-            BackButton.Visibility = _pageBackNavigation?.CanGoBack == true || (_host is IShellBusinessUnitHost && _activeRoute is ("platform-home" or "platform-organization" or "platform-shared" or "platform-organizations")) || _routeBack.Count != 0 || _host is IShellBusinessUnitHost { BusinessUnitLabel: not null }
+            BackButton.Visibility = _pageBackNavigation?.CanGoBack == true || BackTarget() is not null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
     }
@@ -580,8 +620,7 @@ public partial class ShellWindow : Window
             hud.DiagnosticsRequested += (_, _) =>
             {
                 hud.Close(); RestoreMainWindow();
-                ActivateNavigation(new ExperienceNavigationItem("diagnostics", "Diagnostics", "\uE9D2"));
-                if (_activeRoute == "diagnostics") NavigationList.SelectedItem = null;
+                OpenWorkspaceDiagnostics();
             };
             hud.Closed += MicroHud_Closed;
             hud.Show();
@@ -710,12 +749,12 @@ public partial class ShellWindow : Window
 
     private MapsView? NavigateToMaps()
     {
-        var maps = _activeProfile.Navigation.FirstOrDefault(item => item.IsAvailable && item.Route == "maps");
+        var maps = Navigation.FirstOrDefault(item => item.IsAvailable && item.Route == "maps");
         if (maps is null)
             return null;
 
         SelectNavigation(maps);
-        return _mapsView;
+        return PageHost.Content as MapsView;
     }
 
     private void PageBackChanged(object? sender, EventArgs e)

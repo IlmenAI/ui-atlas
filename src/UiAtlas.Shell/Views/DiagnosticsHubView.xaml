@@ -86,9 +86,14 @@
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <TextBlock x:Name="InspectionDescription" Text="Inspection is read-only until you explicitly approve bounded Data Grid scrolling."
                                    Foreground="{DynamicResource MutedInkBrush}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,18,0" />
-                        <Button x:Name="ExploreButton" Grid.Column="1" Content="Explore selected app" Click="Explore_Click"
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Button x:Name="RecordButton" Content="Record UI Map" Click="Record_Click"
+                                    Style="{StaticResource SecondaryActionButtonStyle}" Margin="0,0,8,0" IsEnabled="False"
+                                    AutomationProperties.Name="Record UI Map" />
+                            <Button x:Name="ExploreButton" Content="Explore selected app" Click="Explore_Click"
                                 Style="{StaticResource PrimaryActionButtonStyle}" MinWidth="178"
-                                AutomationProperties.Name="Explore selected application" />
+                                    AutomationProperties.Name="Explore selected application" />
+                        </StackPanel>
                     </Grid>
                 </Grid>
             </Border>

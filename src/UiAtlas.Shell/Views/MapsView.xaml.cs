@@ -98,7 +98,7 @@ public partial class MapsView : UserControl, UiAtlas.Shell.IShellBackNavigation
         await RunUiMapRecordingAsync(target);
     }
 
-    private async Task RunUiMapRecordingAsync(RecordableApplicationTarget target)
+    internal async Task RunUiMapRecordingAsync(RecordableApplicationTarget target)
     {
         var owner = Window.GetWindow(this);
 

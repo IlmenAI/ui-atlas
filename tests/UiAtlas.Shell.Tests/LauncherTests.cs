@@ -111,6 +111,17 @@ public sealed class LauncherTests
                 Assert.Single(recordingList.Items.Cast<object>());
                 window.Navigate("diagnostics");
                 Assert.IsType<DiagnosticsHubView>(page.Content);
+                var calc = new RecordableApplicationTarget(42, 10, "Calc", "Untitled — Calc", "soffice.bin", "Display", new System.Drawing.Rectangle(0, 0, 800, 600));
+                var diagnostics = new DiagnosticsHubView(new SelectedApplications(calc));
+                diagnostics.RefreshTargets();
+                var record = (Button)diagnostics.FindName("RecordButton");
+                RecordableApplicationTarget? selectedTarget = null;
+                diagnostics.RecordApplicationRequested += (_, args) => selectedTarget = args.Target;
+                Assert.True(record.IsEnabled);
+                record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Same(calc, selectedTarget);
+                ((ListBox)diagnostics.FindName("ApplicationsList")).SelectedIndex = -1;
+                Assert.False(record.IsEnabled);
                 window.Navigate("settings");
                 var settingsView = Assert.IsType<AtlasSettingsView>(page.Content);
                 var settingsScroll = Assert.IsType<ScrollViewer>(settingsView.Content);
@@ -139,6 +150,18 @@ public sealed class LauncherTests
                 Assert.False(new MapReadinessSettingsStore(root).Load().RequireReview);
                 window.Navigate("maps");
                 Assert.Throws<ArgumentException>(() => window.Navigate("integrations"));
+                var businessWindow = new ShellWindow(new BusinessUnitHost(host));
+                try
+                {
+                    businessWindow.OpenWorkspaceDiagnostics();
+                    businessWindow.Navigate("platform-assistant");
+                    var back = (Button)businessWindow.FindName("BackButton");
+                    Assert.Equal(Visibility.Visible, back.Visibility);
+                    back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal("diagnostics", businessWindow.ActiveRoute);
+                    Assert.IsType<DiagnosticsHubView>(((ContentControl)businessWindow.FindName("PageHost")).Content);
+                }
+                finally { businessWindow.Close(); }
                 Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), assembly => assembly.GetName().Name is "UIMaps.Application" or "UIMaps.LocalServices");
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             }
@@ -149,5 +172,27 @@ public sealed class LauncherTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Shared shell did not complete startup and navigation.");
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+    private sealed class BusinessUnitHost(IShellHost atlas) : IShellHost, IShellBusinessUnitHost, IShellAssistantHost, IShellPlatformHost
+    {
+        public string ProductName => "MapLock";
+        public string BusinessUnitLabel => "Test unit";
+        public ExperienceProfileCatalog Profiles => atlas.Profiles;
+        public ExperienceProfileId StartupProfile => ExperienceProfileId.Diagnostics;
+        public string StartupRoute => "platform-unit";
+        public IUiMapsCapabilityLauncher Launcher => atlas.Launcher;
+        public IMapsLibrarySource Maps => atlas.Maps;
+        public IRecordableApplicationDiscovery Applications => atlas.Applications;
+        public IRecordingDisplayCatalog Displays => atlas.Displays;
+        public FrameworkElement CreateSettingsView() => atlas.CreateSettingsView();
+        public FrameworkElement CreateRecordingsView() => atlas.CreateRecordingsView();
+        public FrameworkElement CreatePlatformView(string route, Window owner) => new TextBlock { Text = route };
+        public Task OpenAssistantAsync(Window owner) => Task.CompletedTask;
+        public void LeaveBusinessUnit() { }
+    }
+
+    private sealed class SelectedApplications(params RecordableApplicationTarget[] targets) : IRecordableApplicationDiscovery
+    {
+        public IReadOnlyList<RecordableApplicationTarget> Discover(RecordingDisplayScope? displayScope = null) => targets;
     }
 }

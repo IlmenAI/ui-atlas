@@ -30,6 +30,7 @@ public partial class DiagnosticsHubView : UserControl
     }
 
     public event EventHandler<ExploreApplicationRequestedEventArgs>? ExploreApplicationRequested;
+    public event EventHandler<ExploreApplicationRequestedEventArgs>? RecordApplicationRequested;
     public event EventHandler? OpenFullDiagnosticsRequested;
 
     private void Refresh_Click(object sender, RoutedEventArgs e) => RefreshTargets();
@@ -51,6 +52,14 @@ public partial class DiagnosticsHubView : UserControl
     {
         if (ExploreButton is not null)
             ExploreButton.IsEnabled = ApplicationsList.SelectedItem is RecordableApplicationTarget;
+        if (RecordButton is not null)
+            RecordButton.IsEnabled = ApplicationsList.SelectedItem is RecordableApplicationTarget;
+    }
+
+    private void Record_Click(object sender, RoutedEventArgs e)
+    {
+        if (ApplicationsList.SelectedItem is RecordableApplicationTarget target)
+            RecordApplicationRequested?.Invoke(this, new ExploreApplicationRequestedEventArgs(target));
     }
 
     private void Explore_Click(object sender, RoutedEventArgs e)
