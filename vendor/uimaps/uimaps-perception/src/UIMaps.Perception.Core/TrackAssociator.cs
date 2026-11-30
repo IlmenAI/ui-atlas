@@ -8,11 +8,13 @@ public sealed class TrackAssociator(AssociationPolicyV1 policy)
     {
         var tracks = new List<Track>();
         var previousObjects = previous?.WorldObjects.ToList() ?? [];
+        var currentByWorldId = current.ToDictionary(x => x.WorldObjectId, StringComparer.Ordinal);
         var previousByWorldId = previousObjects.ToDictionary(x => x.WorldObjectId, StringComparer.Ordinal);
         var assignedPrevious = new HashSet<string>(StringComparer.Ordinal);
         var currentWorldToTrack = new Dictionary<string, string>(StringComparer.Ordinal);
         var providerIds = new Dictionary<WorldObject, string?>(ReferenceEqualityComparer.Instance);
-        foreach (var value in current.Concat(previousObjects)) providerIds[value] = ProviderIdentity(value);
+        foreach (var value in current) providerIds[value] = ProviderIdentity(value, currentByWorldId);
+        foreach (var value in previousObjects) providerIds[value] = ProviderIdentity(value, previousByWorldId);
         var currentProviderIds = current.Select(value => providerIds[value]).Where(id => id is not null)
             .GroupBy(id => id!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
         var previousProviderIds = previousObjects.Select(value => providerIds[value]).Where(id => id is not null)
@@ -32,7 +34,7 @@ public sealed class TrackAssociator(AssociationPolicyV1 policy)
                 // A current positive identity must not inherit an uncertain
                 // history from a prior capture that lacked provider identity.
                 // Start a new track instead; duplicate positive IDs still fail.
-                .Where(x => providerId is null || providerIds[x] == providerId)
+                .Where(x => providerId is null || providerIds[x] == providerId && CompatibleProviderTraits(value, x))
                 .Select(x => (Object: x, Result: policy.Score(value, NormalizePreviousParent(x, previousByWorldId), parentTrack)))
                 .Where(x => x.Result.Score > int.MinValue)
                 .OrderByDescending(x => x.Result.Score)
@@ -72,17 +74,51 @@ public sealed class TrackAssociator(AssociationPolicyV1 policy)
         return tracks;
     }
 
-    private static string? ProviderIdentity(WorldObject value)
+    private static string? ProviderIdentity(WorldObject value, IReadOnlyDictionary<string, WorldObject> frame)
     {
-        string Property(string key) => value.Properties.FirstOrDefault(p => p.Key == key)?.Value ?? "";
-        var runtime = Property("runtimeIdentityEvidence");
-        var provider = Property("providerId");
-        var nativeClass = Property("className");
-        if (value.ObjectKind != WorldObjectKind.AccessibilityElement || provider != "uia" || runtime.Length == 0
-            || nativeClass.Length == 0 || value.ProcessInstanceEvidence.Length == 0 || value.WindowScopeRef.Length == 0) return null;
+        if (value.ObjectKind != WorldObjectKind.AccessibilityElement || value.ProcessInstanceEvidence.Length == 0 ||
+            value.WindowScopeRef.Length == 0) return null;
+        var runtime = Property(value, "runtimeIdentityEvidence");
+        var provider = Property(value, "providerId");
+        if (provider != "uia" || runtime.Length == 0) return null;
+
+        // A native owner traversal can also report an owned dialog's complete subtree.
+        // Both sightings are presented in the dialog, but belong to different recorded queries.
+        var reportedScope = Property(value, "windowScopeRef");
+        if (reportedScope.Length > 0 && Property(value, "sourceAccessibilityEvidenceId").Length > 0 &&
+            Property(value, "reportedWindowEvidenceId").Length > 0 && runtime == Property(value, "runtimeId") &&
+            runtime.Split(',') is { Length: >= 2 } parts && parts.All(part => int.TryParse(part,
+                System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _)) &&
+            frame.TryGetValue(Property(value, "sceneReportedSurfaceRef"), out var reported) &&
+            frame.TryGetValue(Property(value, "sceneOwnerSurfaceRef"), out var presented) &&
+            IsNativeSurface(reported, value.ProcessInstanceEvidence, reportedScope) &&
+            IsNativeSurface(presented, value.ProcessInstanceEvidence, value.WindowScopeRef) &&
+            Property(reported, "rootOwnerWindowHandleEvidence") == Property(presented, "rootOwnerWindowHandleEvidence"))
+        {
+            // Keep duplicate IDs ambiguous even if their names, roles, or geometry differ.
+            return System.Text.Json.JsonSerializer.Serialize(new[] { "uia-recorded-query", value.ProcessInstanceEvidence,
+                value.WindowScopeRef, reportedScope, runtime });
+        }
+
+        var nativeClass = Property(value, "className");
+        if (nativeClass.Length == 0) return null;
         return System.Text.Json.JsonSerializer.Serialize(new[] { value.ProcessInstanceEvidence, value.WindowScopeRef, provider,
             runtime, nativeClass, value.Role });
     }
+
+    private static bool IsNativeSurface(WorldObject surface, string process, string scope) =>
+        surface.ObjectKind == WorldObjectKind.WindowObject && surface.ProcessInstanceEvidence == process &&
+        surface.WindowScopeRef == scope && long.TryParse(Property(surface, "windowHandleEvidence"), out var handle) &&
+        handle > 0 && long.TryParse(Property(surface, "rootOwnerWindowHandleEvidence"), out var root) && root > 0;
+
+    private static bool CompatibleProviderTraits(WorldObject current, WorldObject previous)
+    {
+        static bool Compatible(string a, string b) => a.Length == 0 || b.Length == 0 || a == b;
+        return Compatible(Property(current, "className"), Property(previous, "className")) &&
+            Compatible(Property(current, "controlType"), Property(previous, "controlType"));
+    }
+
+    private static string Property(WorldObject value, string key) => SurfaceSceneReconstructor.Property(value, key);
 
     private static bool CompatibleScope(WorldObject current, WorldObject previous)
     {

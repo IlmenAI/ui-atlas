@@ -142,6 +142,8 @@ public static class NativeMsaaProvider
         node.IsOffscreen = false;
         node.ClearIsPassword();
         node.ClearIsReadOnly();
+        node.ClearHasKeyboardFocus();
+        node.ClearIsSelected();
         try
         {
             var raw = readState();
@@ -152,6 +154,8 @@ public static class NativeMsaaProvider
             node.IsOffscreen = (state & 0x18000) != 0;
             node.IsPassword = (state & 0x20000000) != 0;
             node.IsReadOnly = (state & 0x40) != 0;
+            node.HasKeyboardFocus = (state & 0x4) != 0;
+            node.IsSelected = (state & 0x2) != 0;
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException or OverflowException or FormatException)
         { coverage.Failed++; }

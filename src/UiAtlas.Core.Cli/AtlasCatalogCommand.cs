@@ -211,7 +211,11 @@ internal static class AtlasCatalogCommand
             if (!AtlasMapWorkspace.Exists(path)) continue;
             var workspace = AtlasMapWorkspace.Open(path);
             UiMapRevision revision;
-            try { revision = workspace.Service.GetRevision(reference); }
+            try
+            {
+                revision = request.Operation == "revision-eligibility" ? workspace.Service.GetRevisionInCanonicalOrder(reference)
+                    : workspace.Service.GetRevision(reference);
+            }
             catch (UIMaps.Map.Core.UiMapException error) when (error.Code == "MAP_REVISION_NOT_FOUND") { continue; }
             // GetRevision validates the stored payload hash and hash-derived
             // revision identity. Do not clone/sort/hash the same large map twice.

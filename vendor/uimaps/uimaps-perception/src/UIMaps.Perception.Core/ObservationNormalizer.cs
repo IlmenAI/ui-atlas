@@ -87,6 +87,13 @@ public sealed class ObservationNormalizer
                             Property("childCountIncluded", node.ChildCountIncluded.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                             Property("hostedContentOpaque", node.SupportedPatterns.Contains("NativeWindow.HostedContentOpaque").ToString(System.Globalization.CultureInfo.InvariantCulture)),
                             Property("valueEvidence", node.IsPassword ? string.Empty : node.ValueEvidence),
+                            ..(node.HasHasKeyboardFocus ? new[] { Property("hasKeyboardFocus", node.HasKeyboardFocus.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasIsSelected ? new[] { Property("isSelected", node.IsSelected.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasNativeCaretOwnerConfirmed ? new[] { Property("nativeCaretOwnerConfirmed", node.NativeCaretOwnerConfirmed.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasGridRow ? new[] { Property("gridRow", node.GridRow.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasGridColumn ? new[] { Property("gridColumn", node.GridColumn.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasSelectionEvidence && node.HasIsPassword && !node.IsPassword
+                                ? new[] { Property("selectionEvidence", node.SelectionEvidence) } : []),
                             ..(node.ControlType == "Edit" && node.HasIsPassword && !node.IsPassword && node.HasValueEvidence && node.ValueEvidence.Length == 0
                                 ? new[] { Property("observedEmptyValue", "True") } : Array.Empty<StringProperty>()),
                         ], freshness, recorded)));

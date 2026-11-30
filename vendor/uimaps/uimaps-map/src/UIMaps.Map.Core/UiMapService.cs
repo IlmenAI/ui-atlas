@@ -224,7 +224,9 @@ public sealed partial class UiMapService
         session.BlockingReviewCount = draft.ReviewItems.Count(r => r.Blocking && r.ReviewState == ReviewState.ReviewUnreviewed);
         _store.SaveSessionAndDraft(session, draft);
     }
-    public UiMapRevision GetRevision(string revisionRef) => _store.LoadRevision(revisionRef).Clone();
+    public UiMapRevision GetRevision(string revisionRef) => _store.LoadRevision(revisionRef);
+
+    public UiMapRevision GetRevisionInCanonicalOrder(string revisionRef) => _store.LoadRevision(revisionRef, canonicalOrder: true);
     public bool IsPublishedDraftCurrent(string draftRef)
     {
         var draft = _store.LoadDraft(draftRef);
@@ -826,7 +828,10 @@ public sealed partial class UiMapService
             entries.Add(entry);
         }
         var sessionRevisionRefs = allSessions.Select(x => x.PublishedMapRevisionRef).Where(x => !string.IsNullOrWhiteSpace(x)).ToHashSet(StringComparer.Ordinal);
-        entries.AddRange(_store.ListRevisions(revisionRef).Where(x => !sessionRevisionRefs.Contains(x.MapRevisionRef))
+        // A local session supplies the library row. Its revision would be
+        // deserialized here only to be discarded by the membership filter.
+        var imported = revisionRef is not null && sessionRevisionRefs.Contains(revisionRef) ? [] : _store.ListRevisions(revisionRef);
+        entries.AddRange(imported.Where(x => !sessionRevisionRefs.Contains(x.MapRevisionRef))
             .Where(x => string.IsNullOrWhiteSpace(query)
                 || x.Target.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || x.ApplicationRef.Contains(query, StringComparison.OrdinalIgnoreCase)

@@ -1142,4 +1142,19 @@ message LogicalControlGroup {
   repeated string supporting_entity_refs = 6;
   repeated string classification_reasons = 7;
   repeated string variable_property_keys = 8;
+  // Optional evidence for looking up a command after its immediate menu bar or
+  // toolbar is renamed. The exact structural signature remains authoritative.
+  LogicalCommandNeighborhood command_neighborhood = 9;
+  bool requires_unique_command_instance = 10;
+  // Exact, titled native dialog and its direct accessibility traversal.
+  bool requires_direct_dialog_instance = 11;
+  bool requires_scoped_tab_member = 12;
+}
+
+message LogicalCommandNeighborhood {
+  string lookup_key = 1;
+  string container_name = 2;
+  repeated string owner_titles = 3;
+  repeated string peer_keys = 4;
+  string document_module = 5;
 }

@@ -77,7 +77,7 @@ public sealed record ControlIdentityKnowledge(string Id, string Executable, Iden
 
 public sealed class ControlIdentityKnowledgeStore(string? path = null)
 {
-    public static string DefaultPath => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UiAtlas", "Core", "identity-knowledge.json");
+    public static string DefaultPath => System.IO.Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UiAtlas", "Core", "identity-knowledge.json");
     private readonly string _path = System.IO.Path.GetFullPath(path ?? DefaultPath);
     public ControlIdentityKnowledge[] Load()
     {

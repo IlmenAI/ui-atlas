@@ -7,14 +7,17 @@ using UIMaps.Protocol.V3;
 namespace UIMaps.Protocol;
 
 /// <summary>Experimental definition identity. Original nodes remain immutable evidence.</summary>
-public static class LogicalControlIdentity
+public static partial class LogicalControlIdentity
 {
     public const string Policy = "logical-control-identity/1";
+    public const string StaticFieldLabelEvidence = "The field's accessible name agrees with the separate static label in its complete two-child row.";
     public sealed record Part(WorldObject Original, string Role, string Type, string Class, string Name, string Locator, string Variable);
     public sealed record Description(Part[] Parts, string Signature, string SurfaceSignature)
     {
         public string DefinitionRef => Id(Signature);
         public string SurfaceRef => Id(SurfaceSignature);
+        // A reader of an immutable map may still need the exact pre-normalization hash.
+        public Description? RetainedProviderPath { get; init; }
     }
     public static string Property(WorldObject node, string key) => node.Properties.FirstOrDefault(p => p.Key == key)?.Value ?? "";
     public static string Normalize(string value) => string.Join(" ", value.Trim().ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -79,29 +82,63 @@ public static class LogicalControlIdentity
             var change = group.First(); var part = parts[group.Key];
             parts[group.Key] = part with { Name = Normalize(change.Canonical), Variable = change.Variable ? "reviewed-content" : "reviewed-stable" };
         }
-        string Signature(IEnumerable<Part> nodes) => JsonSerializer.Serialize(new { policy = Policy,
-            application = Normalize(WindowsExecutableIdentity.ProcessName(executable)),
-            path = nodes.Select(n => new[] { n.Role, n.Type, n.Class, n.Name, n.Locator, n.Variable }) });
-        return new(parts, Signature(parts), Signature(parts.Take(1)));
+        var description = new Description(parts, Signature(executable, parts), Signature(executable, parts.Take(1)));
+        if (!variableWindowTitle) return description;
+        var projected = DocumentFramePath(executable, original, start, parts);
+        return ReferenceEquals(projected, parts) ? description
+            : new Description(projected, Signature(executable, projected), description.SurfaceSignature) { RetainedProviderPath = description };
     }
+
+    internal static string Signature(string executable, IEnumerable<Part> nodes) => JsonSerializer.Serialize(new { policy = Policy,
+        application = Normalize(WindowsExecutableIdentity.ProcessName(executable)),
+        path = nodes.Select(n => new[] { n.Role, n.Type, n.Class, n.Name, n.Locator, n.Variable }) });
 
     public static LogicalControlGroup[] Build(string executable, IEnumerable<MapEntity> entities,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, WorldObject>> sources, IEnumerable<ControlIdentityKnowledge>? knowledge = null)
     {
+        var byRef = entities.ToDictionary(e => e.MapEntityRef, StringComparer.Ordinal);
+        var scopes = new Dictionary<string, (string Surface, string Provider)>(StringComparer.Ordinal);
+        var collisions = new HashSet<string>(StringComparer.Ordinal);
+        var commandRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var forms = new HashSet<string>(StringComparer.Ordinal);
+        var labelledFields = new HashSet<string>(StringComparer.Ordinal);
+        var tabs = new HashSet<string>(StringComparer.Ordinal);
         var observations = new List<(MapEntity Entity, string Source, WorldObject Node, Description Identity)>();
-        foreach (var entity in entities.Where(e => e.Applicable && e.EntityKind is MapEntityKind.MapControl or MapEntityKind.MapSurface))
+        foreach (var entity in byRef.Values.Where(e => e.Applicable && e.EntityKind is MapEntityKind.MapControl or MapEntityKind.MapSurface))
             foreach (var link in entity.EvidenceLinks)
             {
                 if (!sources.TryGetValue(link.SourceObservationSetRef, out var objects) || !objects.TryGetValue(link.SourceObjectRef, out var node)) continue;
                 var path = Path(node, objects); if (path.Length == 0) continue;
                 var identity = Describe(executable, path, knowledge, distinguishMsaaWindows: true);
-                if (identity.Parts.Any(p => p.Class.Length == 0 && p.Name.Length == 0 && p.Locator.Length == 0)) continue;
+                var form = DescribeOwnedDialog(executable, identity, path, objects, out var witnesses);
+                if (form is not null || identity.Parts.Any(Unidentified))
+                {
+                    if (OwningMapSurface(entity, byRef, requireReviewed: form is not null) is not { } surface) continue;
+                    if (form is not null)
+                    {
+                        if (!IsDirectDialogReport(path) || !byRef[surface].EvidenceLinks.Any(e =>
+                            e.SourceObservationSetRef == link.SourceObservationSetRef && e.SourceObjectRef == path[0].WorldObjectId)) continue;
+                        identity = form;
+                        forms.Add(identity.Signature);
+                        if (identity.Parts[^1].Type is "edit" or "textbox" && witnesses.Length == 1)
+                            labelledFields.Add(identity.Signature);
+                    }
+                    else if (ScopedTabMember(identity, path)) tabs.Add(identity.Signature);
+                    else if (!ScopedCommand(identity, path)) continue;
+                    var scope = (surface, Property(node, "providerId"));
+                    if (scopes.TryGetValue(identity.Signature, out var prior) && prior != scope) collisions.Add(identity.Signature);
+                    scopes[identity.Signature] = scope;
+                    commandRoles.Add(node.Role);
+                }
                 observations.Add((entity, link.SourceObservationSetRef, node, identity));
             }
+        if (scopes.Count > 0)
+            RejectRawCommandCollisions(executable, sources, knowledge, scopes.Keys.ToHashSet(StringComparer.Ordinal), commandRoles, forms, collisions);
         // One source containing distinct matching objects is positive evidence of
         // multiplicity. Never manufacture uniqueness by choosing a representative.
         var ambiguous = observations.GroupBy(o => (o.Source, o.Identity.Signature))
             .Where(g => g.Select(o => Instance(o.Node)).Distinct().Count() > 1).Select(g => g.Key.Signature).ToHashSet();
+        ambiguous.UnionWith(collisions);
         var inconsistent = observations.GroupBy(o => o.Entity.MapEntityRef)
             .Where(g => g.Select(o => o.Identity.Signature).Distinct().Count() > 1).Select(g => g.Key).ToHashSet();
         var layoutConflicts = observations.GroupBy(o => o.Identity.Signature).Where(g =>
@@ -110,17 +147,28 @@ public static class LogicalControlIdentity
             return layouts.SelectMany((a, i) => layouts.Skip(i + 1).Select(b => (a, b)))
                 .Any(pair => NativeControlLayout.Conflicts(pair.a!.Value.Box, pair.a.Value.Owner, pair.b!.Value.Box, pair.b.Value.Owner));
         }).Select(g => g.Key).ToHashSet();
-        return observations.Where(o => !ambiguous.Contains(o.Identity.Signature) && !layoutConflicts.Contains(o.Identity.Signature) && !inconsistent.Contains(o.Entity.MapEntityRef))
+        var groups = observations.Where(o => !ambiguous.Contains(o.Identity.Signature) && !layoutConflicts.Contains(o.Identity.Signature) && !inconsistent.Contains(o.Entity.MapEntityRef))
             .GroupBy(o => o.Identity.Signature).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g =>
             {
                 var first = g.OrderBy(o => o.Entity.MapEntityRef, StringComparer.Ordinal).First();
                 var group = new LogicalControlGroup { DefinitionRef = first.Identity.DefinitionRef, StructuralSignature = g.Key,
-                    SurfaceDefinitionRef = first.Identity.SurfaceRef, DisplayName = first.Entity.DisplayName, Role = first.Entity.Role };
+                    SurfaceDefinitionRef = first.Identity.SurfaceRef, DisplayName = first.Entity.DisplayName, Role = first.Entity.Role,
+                    RequiresUniqueCommandInstance = scopes.ContainsKey(g.Key), RequiresDirectDialogInstance = forms.Contains(g.Key),
+                    RequiresScopedTabMember = tabs.Contains(g.Key) };
                 group.SupportingEntityRefs.AddRange(g.Select(o => o.Entity.MapEntityRef).Distinct().Order(StringComparer.Ordinal));
                 group.ClassificationReasons.Add("Same canonical application, owning surface and control path; content and state retained in source observations.");
+                if (labelledFields.Contains(g.Key))
+                {
+                    group.DisplayName = first.Node.Name;
+                    group.ClassificationReasons.Add(StaticFieldLabelEvidence);
+                }
                 group.VariablePropertyKeys.AddRange(first.Identity.Parts.Select((p, i) => (p, i)).Where(x => x.p.Variable.Length > 0).Select(x => $"path[{x.i}].Name:{x.p.Variable}"));
                 return group;
             }).ToArray();
+        LogicalCommandLookup.Attach(executable, groups.Where(g => g.RequiresUniqueCommandInstance && !g.RequiresDirectDialogInstance && !g.RequiresScopedTabMember).ToArray(),
+            observations.Where(o => scopes.ContainsKey(o.Identity.Signature) && !inconsistent.Contains(o.Entity.MapEntityRef))
+                .Select(o => (o.Source, o.Identity, o.Node)), sources);
+        return groups;
     }
 
     private static bool IsMsaa(WorldObject node) => Property(node, "providerId").Equals("msaa", StringComparison.OrdinalIgnoreCase)
