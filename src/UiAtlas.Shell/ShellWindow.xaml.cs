@@ -283,6 +283,7 @@ public partial class ShellWindow : Window
             items.Add(new("platform-unit-data", "Data Explorer", "\uE9D9"));
             items.Add(new("platform-unit-plans", "Collection plans", "\uE8FD"));
             items.Add(new("evaluations", "Evaluations", "\uE9D9"));
+            items.Add(new("self-improvement-runs", "Self-Improvement Runs", "\uE895"));
             items.Add(new("simulations", "Simulations", "\uE7F4"));
             items.Add(new("organization-about", "Business unit details", "\uE946"));
         }
@@ -297,7 +298,7 @@ public partial class ShellWindow : Window
     public static IReadOnlyList<ExperienceNavigationItem> OrganizationNavigation(string? organizationId, ExperienceProfileId profile)
     {
         List<ExperienceNavigationItem> items = organizationId is null ? [new("organizations", "Organizations", "\uE80F")]
-            : [new("skills", "Skills", "\uE945"), new("evaluations", "Evaluations", "\uE9D9"), new("simulations", "Simulations", "\uE7F4"), new("organization-maps", "UI maps", "\uE81E"),
+            : [new("skills", "Skills", "\uE945"), new("evaluations", "Evaluations", "\uE9D9"), new("self-improvement-runs", "Self-Improvement Runs", "\uE895"), new("simulations", "Simulations", "\uE7F4"), new("organization-maps", "UI maps", "\uE81E"),
                 new("organization-knowledge", "Knowledge", "\uE8F1"), new("organization-about", "About", "\uE946")];
         items.Add(new("maps", "Shared UI Maps", "\uE81E", StartsNewSection: true));
         if (profile == ExperienceProfileId.Diagnostics) items.Add(new("recordings", "UI Map Recordings", "\uE714"));
@@ -394,7 +395,7 @@ public partial class ShellWindow : Window
         {
             ShowPage(platform.CreatePlatformView(item.Route, this)); return;
         }
-        if (_host is IShellOrganizationHost organizations && item.Route is "organizations" or "skills" or "evaluations" or "simulations" or "organization-maps" or "organization-permissions" or "organization-knowledge" or "organization-about")
+        if (_host is IShellOrganizationHost organizations && item.Route is "organizations" or "skills" or "evaluations" or "self-improvement-runs" or "simulations" or "organization-maps" or "organization-permissions" or "organization-knowledge" or "organization-about")
         {
             ShowPage(organizations.CreateOrganizationView(item.Route, this, Navigate)); return;
         }
