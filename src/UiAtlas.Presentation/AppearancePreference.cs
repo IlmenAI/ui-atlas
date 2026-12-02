@@ -18,7 +18,7 @@ public sealed record AppearancePreference(string ThemeId = "maplock", string Col
 public sealed class AppearancePreferenceStore(string? path = null)
 {
     public string Path { get; } = path ?? Environment.GetEnvironmentVariable("UIMAPS_APPEARANCE_SETTINGS")
-        ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UIMaps", "appearance.json");
+        ?? System.IO.Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UIMaps", "appearance.json");
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true, WriteIndented = true };
 
     public AppearancePreference Load()

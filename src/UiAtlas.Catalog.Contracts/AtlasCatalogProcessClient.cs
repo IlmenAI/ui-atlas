@@ -38,7 +38,7 @@ public sealed class AtlasCatalogProcessClient(string? root = null, string? execu
     public async Task<CatalogReply> RequestAsync(CatalogRequest request, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (request.Operation is not ("maps-summary" or "revision-read" or "revision-eligibility" or "semantic-source-read" or "semantic-reference-retain" or "semantic-field-inspect" or "profile-read"
+        if (request.Operation is not ("maps-summary" or "revision-read" or "revision-eligibility" or "revision-wire-state" or "semantic-source-read" or "semantic-reference-retain" or "semantic-field-inspect" or "profile-read"
             or "parameter-review-read" or "parameter-confirm" or "identity-review-read" or "identity-confirm" or "surface-learn" or "surface-capture" or "surface-build" or "surface-publish"))
             throw new ArgumentException("This catalog adapter supports reads, scoped review and live surface capture only.");
         var path = Executable;

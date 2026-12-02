@@ -34,7 +34,7 @@ public sealed class AzureHeaderSettingsStore
     private readonly IAzureHeaderCredentialStore _credentials;
     public AzureHeaderSettingsStore(string? path = null, IAzureHeaderCredentialStore? credentials = null)
     {
-        _path = path ?? Environment.GetEnvironmentVariable("UIATLAS_HEADER_SETTINGS_PATH") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UiAtlas", "azure-header-settings.json");
+        _path = path ?? Environment.GetEnvironmentVariable("UIATLAS_HEADER_SETTINGS_PATH") ?? Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UiAtlas", "azure-header-settings.json");
         _credentials = credentials ?? new WindowsHeaderCredentials();
     }
     public AzureHeaderSettings Load() => !File.Exists(_path) ? new() :

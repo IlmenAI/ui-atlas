@@ -5565,7 +5565,7 @@ internal static class Program
     private static int SyntheticRecord(string[] args)
     {
         var output = RequiredOption(args, "--out");
-        var staging = Path.Combine(Path.GetTempPath(), "ui-atlas-synthetic-" + Guid.NewGuid().ToString("N"));
+        var staging = Path.Combine(UiAtlas.Core.Recording.RecordingBundleWriter.TemporaryDirectory, "ui-atlas-synthetic-" + Guid.NewGuid().ToString("N"));
         using var writer = new RecordingBundleWriter(staging);
         var started = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         writer.WriteText("raw/input-events.jsonl", JsonSerializer.Serialize(new InputEvent(1, started.AddSeconds(1), InputEventKind.PointerDown, 120, 140, 0), JsonLineOptions) + "\n");

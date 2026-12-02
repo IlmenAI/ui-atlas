@@ -92,7 +92,7 @@ public sealed partial class ManualRecordingSession : IAsyncDisposable
         _target = target;
         _outputPath = Path.GetFullPath(outputPath);
         RecordingBundleWriter.CleanupOutputTemporaries(_outputPath, TimeSpan.FromDays(1));
-        var staging = Path.Combine(Path.GetTempPath(), "ui-atlas-recording-" + Guid.NewGuid().ToString("N"));
+        var staging = Path.Combine(UiAtlas.Core.Recording.RecordingBundleWriter.TemporaryDirectory, "ui-atlas-recording-" + Guid.NewGuid().ToString("N"));
         _writer = new RecordingBundleWriter(staging);
         _input = new LowLevelInputMonitor(target);
         _manualInput = new ManualTargetInputWaiter(target);

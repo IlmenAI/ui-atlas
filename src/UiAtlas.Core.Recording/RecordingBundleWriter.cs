@@ -123,9 +123,15 @@ public sealed class RecordingBundleWriter : IDisposable
         if (Directory.Exists(_staging) && !IsReparsePoint(_staging)) Directory.Delete(_staging, recursive: true);
     }
 
+    public static string TemporaryDirectory =>
+        Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") is { Length: > 0 } root
+            && !string.Equals(root, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), StringComparison.OrdinalIgnoreCase)
+            ? Directory.CreateDirectory(Path.Combine(root, "UIMaps", "temp")).FullName
+            : Path.GetTempPath();
+
     public static int CleanupAbandonedStaging(TimeSpan minimumAge)
     {
-        var tempRoot = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar);
+        var tempRoot = Path.GetFullPath(TemporaryDirectory).TrimEnd(Path.DirectorySeparatorChar);
         var count = 0;
         foreach (var directory in Directory.EnumerateDirectories(tempRoot, "ui-atlas-recording-*", SearchOption.TopDirectoryOnly))
         {

@@ -11,6 +11,8 @@ namespace UIMaps.Map.Core;
 
 public sealed partial class UiMapService
 {
+    public StoredRevisionState? ReadStoredRevisionState(string reference, string? retainedDraft, CancellationToken token)
+        => _store.ReadStoredRevisionState(reference, retainedDraft, token);
     private readonly UiMapStore _store;
     private readonly UiMapConstructionEngine _construction;
     private readonly StableMapRefAllocator _allocator;
@@ -224,7 +226,9 @@ public sealed partial class UiMapService
         session.BlockingReviewCount = draft.ReviewItems.Count(r => r.Blocking && r.ReviewState == ReviewState.ReviewUnreviewed);
         _store.SaveSessionAndDraft(session, draft);
     }
-    public UiMapRevision GetRevision(string revisionRef) => _store.LoadRevision(revisionRef).Clone();
+    public UiMapRevision GetRevision(string revisionRef) => _store.LoadRevision(revisionRef);
+
+    public UiMapRevision GetRevisionInCanonicalOrder(string revisionRef) => _store.LoadRevision(revisionRef, canonicalOrder: true);
     public bool IsPublishedDraftCurrent(string draftRef)
     {
         var draft = _store.LoadDraft(draftRef);
@@ -826,7 +830,10 @@ public sealed partial class UiMapService
             entries.Add(entry);
         }
         var sessionRevisionRefs = allSessions.Select(x => x.PublishedMapRevisionRef).Where(x => !string.IsNullOrWhiteSpace(x)).ToHashSet(StringComparer.Ordinal);
-        entries.AddRange(_store.ListRevisions(revisionRef).Where(x => !sessionRevisionRefs.Contains(x.MapRevisionRef))
+        // A local session supplies the library row. Its revision would be
+        // deserialized here only to be discarded by the membership filter.
+        var imported = revisionRef is not null && sessionRevisionRefs.Contains(revisionRef) ? [] : _store.ListRevisions(revisionRef);
+        entries.AddRange(imported.Where(x => !sessionRevisionRefs.Contains(x.MapRevisionRef))
             .Where(x => string.IsNullOrWhiteSpace(query)
                 || x.Target.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || x.ApplicationRef.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -1350,6 +1357,13 @@ public sealed partial class UiMapService
             GridMapRevisionRef = request.ReviewedGridMap?.MapRevisionRef ?? "",
         };
         var values = isSnapshot ? snapshot!.WorldObjects : survey!.WorldObjects.Select(x => x.WorldObject);
+        if (request.LocalizationSurfaceWorldObjectRef.Length > 0)
+        {
+            if (!isSnapshot) throw new UiMapException("MAP_SOURCE_SCOPE_INVALID", "A native localization surface requires a snapshot.");
+            try { _ = UIMaps.Protocol.SourceWindowScope.Resolve(snapshot!, request.LocalizationSurfaceWorldObjectRef, target.ExecutableName); }
+            catch (InvalidDataException error) { throw new UiMapException("MAP_SOURCE_SCOPE_INVALID", error.Message); }
+            source.LocalizationSurfaceWorldObjectRef = request.LocalizationSurfaceWorldObjectRef;
+        }
         source.EvidenceRefs.AddRange(values.Select(x => x.WorldObjectId));
         if (isSnapshot && snapshot!.Health?.State != HealthState.Complete)
             source.CoverageLimitations.Add("Snapshot health was not complete; absence claims require separate coverage.");

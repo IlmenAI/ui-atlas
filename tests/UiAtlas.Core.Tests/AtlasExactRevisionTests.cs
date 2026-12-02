@@ -12,6 +12,41 @@ namespace UiAtlas.Core.Tests;
 public sealed class AtlasExactRevisionTests
 {
     [Fact]
+    public void CanonicalEligibilityPreservesImportedPayloadAndRejectsTamperedContentAndIdentity()
+    {
+        using var temp = new TempDirectory();
+        var store = new UIMaps.Map.Core.UiMapStore(temp.Path);
+        var service = new UIMaps.Map.Core.UiMapService(temp.Path);
+        var revision = new UiMapRevision { Immutable = true, NotAuthorization = true,
+            Entities = { new MapEntity { MapEntityRef = "z" }, new MapEntity { MapEntityRef = "a" } } };
+        revision.CanonicalPayloadHash = UiMapRevisionIntegrity.Hash(revision);
+        var reference = revision.MapRevisionRef = "uimaps:map-revision:sha256:" + revision.CanonicalPayloadHash;
+        store.SaveRevision(revision);
+        var original = revision.ToByteArray();
+        var validated = service.GetRevisionInCanonicalOrder(reference);
+        Assert.Equal(["a", "z"], validated.Entities.Select(e => e.MapEntityRef).ToArray());
+        Assert.Equal(revision.CanonicalPayloadHash, validated.CanonicalPayloadHash);
+        validated.Entities.Clear();
+        Assert.Equal(original, service.GetRevision(reference).ToByteArray());
+
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + Path.Combine(temp.Path, "map.db") + ";Pooling=false");
+        connection.Open();
+        foreach (var contentChange in new[] { true, false })
+        {
+            var altered = revision.Clone();
+            if (contentChange) altered.Entities[0].DisplayName = "changed";
+            else altered.MapRevisionRef = "another revision";
+            using var update = connection.CreateCommand();
+            update.CommandText = "UPDATE revisions SET payload = $payload WHERE revision_ref = $ref";
+            update.Parameters.AddWithValue("$payload", altered.ToByteArray());
+            update.Parameters.AddWithValue("$ref", reference);
+            Assert.Equal(1, update.ExecuteNonQuery());
+            Assert.Equal("MAP_REVISION_INTEGRITY_FAILED", Assert.Throws<UIMaps.Map.Core.UiMapException>(() => service.GetRevisionInCanonicalOrder(reference)).Code);
+            Assert.Equal("MAP_REVISION_INTEGRITY_FAILED", Assert.Throws<UIMaps.Map.Core.UiMapException>(() => service.GetRevision(reference)).Code);
+        }
+    }
+
+    [Fact]
     public async Task OnlySupplementaryPopupWithProvenNativeBaseCanInheritAcquisitionEvidence()
     {
         using var temp = new TempDirectory();

@@ -181,12 +181,18 @@ public sealed partial class UiMapStore
         }
     }
 
-    public UiMapRevision LoadRevision(string revisionRef)
+    public UiMapRevision LoadRevision(string revisionRef) => LoadRevision(revisionRef, canonicalOrder: false);
+
+    internal UiMapRevision LoadRevision(string revisionRef, bool canonicalOrder)
     {
+        // Each read parses newly allocated bytes. Eligibility can use this private
+        // object's canonical order; a regular read preserves imported field order.
         var revision = UiMapRevision.Parser.ParseFrom(Load("revisions", "revision_ref", revisionRef, "MAP_REVISION_NOT_FOUND"));
-        var canonical = UiMapCanonicalizer.SerializeCanonical(revision);
+        var canonical = canonicalOrder ? UiMapCanonicalizer.SerializeCanonicalInPlace(revision)
+            : UiMapCanonicalizer.SerializeCanonical(revision);
         var hash = Hash(canonical);
         if (!string.Equals(hash, revision.CanonicalPayloadHash, StringComparison.Ordinal)
+            || !string.Equals(revision.MapRevisionRef, revisionRef, StringComparison.Ordinal)
             || !string.Equals(revisionRef, "uimaps:map-revision:sha256:" + hash, StringComparison.Ordinal))
             throw new UiMapException("MAP_REVISION_INTEGRITY_FAILED", "Stored Map revision failed its integrity check.");
         return revision;
@@ -692,13 +698,17 @@ public sealed partial class UiMapStore
 
 public static class UiMapCanonicalizer
 {
-    public static byte[] SerializeCanonical(UiMapRevision source)
+    public static byte[] SerializeCanonical(UiMapRevision source) => SerializeCanonicalInPlace(source.Clone());
+
+    internal static byte[] SerializeCanonicalInPlace(UiMapRevision revision)
     {
-        var revision = source.Clone();
+        var reference = revision.MapRevisionRef;
+        var hash = revision.CanonicalPayloadHash;
+        Sort(revision);
         revision.MapRevisionRef = "";
         revision.CanonicalPayloadHash = "";
-        Sort(revision);
-        return revision.ToByteArray();
+        try { return revision.ToByteArray(); }
+        finally { revision.MapRevisionRef = reference; revision.CanonicalPayloadHash = hash; }
     }
 
     public static string HashDraft(UiMapDraft source)
@@ -796,6 +806,7 @@ public static class UiMapCanonicalizer
 
     private static void Replace<T>(Google.Protobuf.Collections.RepeatedField<T> field, IEnumerable<T> values)
     {
+        if (field.Count < 2) return;
         var materialized = values.ToList();
         field.Clear();
         field.AddRange(materialized);
