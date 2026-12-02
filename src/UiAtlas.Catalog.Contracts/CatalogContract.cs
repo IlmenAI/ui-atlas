@@ -14,6 +14,8 @@ public sealed record CatalogRequest(string Operation, string Root, string? Recor
 {
     public string[]? RecordedEntryControls { get; init; }
     public bool IncludeRecordingSources { get; init; }
+    public string? RecorderSourceStamp { get; init; }
+    public string[]? RecorderControls { get; init; }
 }
 public sealed record CatalogMapBuildSettings(int MaxNodes, int MaxEdges, bool ExperimentalControlIdentity);
 public sealed record CatalogRecordingBuild(string RecordingId, string MapId, string IdentityPolicy,
@@ -121,6 +123,8 @@ public sealed record CatalogReply
     public CatalogParameterReview? ParameterReview { get; init; }
     public CatalogIdentityReview? IdentityReview { get; init; }
     public string? IdentityRevisionRef { get; init; }
+    public string? VerifiedRecorderSourceStamp { get; init; }
+    public CatalogRecorderPublication? RecorderPublication { get; init; }
     public string? CaptureRequest { get; init; }
     public string? MapId { get; init; }
     public int Nodes { get; init; }

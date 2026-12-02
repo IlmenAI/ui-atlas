@@ -103,7 +103,7 @@ internal static class AtlasCatalogCommand
             case "permission-field-capabilities": case "surface-observations":
             case "simulation-evidence":
             case "revision-read": case "revision-eligibility": case "semantic-source-read": case "semantic-reference-retain": case "semantic-field-inspect": return ReadRevision(catalog, request, token);
-            case "identity-review-read": case "identity-confirm": case "parameter-review-read": case "parameter-confirm": return ReadRevision(catalog, request, token);
+            case "identity-review-read": case "identity-confirm": case "recorder-source-inspect": case "recorder-source-confirm": case "parameter-review-read": case "parameter-confirm": return ReadRevision(catalog, request, token);
             case "profile-read":
                 if (request.ProfileId != "fast") throw new ArgumentException("This consumer supports the Fast profile.");
                 var settings = new UiAtlas.Core.Recording.Windows.RecordingProfileSettingsStore().Load();
@@ -274,6 +274,8 @@ internal static class AtlasCatalogCommand
                     request.SourcePath ?? throw new ArgumentException("An export directory is required."), token) };
             if (request.Operation is "identity-review-read" or "identity-confirm")
                 return AtlasWorkflowIdentityReview.Execute(workspace, revision, entry, path, request, token);
+            if (request.Operation is "recorder-source-inspect" or "recorder-source-confirm")
+                return AtlasRecorderSourceReview.Execute(workspace, revision, entry, path, request, token);
             if (request.Operation is "parameter-review-read" or "parameter-confirm")
                 return AtlasWorkflowParameterReview.Execute(workspace, revision, ReadRawWorldSources(workspace, revision, token),
                     path, request, token);

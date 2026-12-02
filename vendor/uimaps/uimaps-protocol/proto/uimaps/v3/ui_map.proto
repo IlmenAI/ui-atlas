@@ -249,6 +249,7 @@ enum ReviewCommandKind {
   REVIEW_SET_ALIAS = 13;
   REVIEW_CLEAR_ALIAS = 14;
   REVIEW_SELECT_GRID_SCHEMA = 15;
+  REVIEW_RECORDED_ENTITIES = 16;
 }
 
 enum ValidationSeverity {
@@ -339,6 +340,8 @@ message SourceObservationSet {
   repeated SourceSurfaceObservation surface_observations = 17;
   repeated EvidenceStreamSummary evidence_stream_summaries = 18;
   AppliedControlDetectionPolicy applied_control_detection_policy = 19;
+  // Optional source-local native window. Other windows remain available as provider context.
+  string localization_surface_world_object_ref = 20;
 }
 
 message SurfaceVisualFingerprint {
@@ -733,6 +736,9 @@ message ReviewCommand {
   string reviewed_by = 9;
   // REVIEW_SET_ALIAS may confirm a bounded batch as one atomic, undoable review.
   repeated ReviewedMapAlias aliases = 10;
+  // Explicit, atomic review of one attached Recorder source. Rejected roots include their descendants.
+  repeated string accepted_entity_refs = 11;
+  repeated string rejected_entity_roots = 12;
 }
 
 message ReviewCommandResult {
@@ -813,6 +819,8 @@ message AttachObservationRequest {
   string grid_host_control_ref = 13;
   string grid_host_source_observation_set_ref = 14;
   ControlDetectionPolicy control_detection_policy = 15;
+  // Set when acquiring one native surface from a multi-window snapshot for localization.
+  string localization_surface_world_object_ref = 16;
 }
 
 message AttachObservationResponse {

@@ -208,6 +208,22 @@ public sealed partial class UiMapService
     }
 
     public MappingSessionDescriptor GetSession(string sessionRef) => _store.LoadSession(sessionRef).Clone();
+
+    // The caller holds the workspace write lease and has matched the draft to its Ready publication.
+    public void BeginSelectedRecordingRevision(string draftRef,string expectedEtag,string parentRef)
+    {
+        var draft=_store.LoadDraft(draftRef);
+        var session=_store.LoadSession(draft.MappingSessionRef);
+        if (draft.Etag!=expectedEtag || session.PublishedMapRevisionRef!=parentRef || string.IsNullOrEmpty(parentRef))
+            throw new UiMapException("MAP_SOURCE_PARENT_CHANGED","The retained draft no longer belongs to this publication.");
+        draft.BaseMapRevisionRef=parentRef;
+        session.BaseMapRevisionRef=parentRef;
+        draft.Version++;session.Version++;
+        draft.UpdatedAt=session.UpdatedAt=Now();
+        draft.Etag=UiMapCanonicalizer.HashDraft(draft);
+        UpdateSessionEtag(session);
+        _store.SaveSessionAndDraft(session,draft);
+    }
     public UiMapDraft GetDraft(string draftRef) => _store.LoadDraft(draftRef).Clone();
 
     // Caller holds the authoritative workspace writer lease. Reconcile retained
@@ -936,7 +952,9 @@ public sealed partial class UiMapService
                 .Select(x => x.SubjectRef).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList()
             : command.CommandKind == ReviewCommandKind.ReviewSetAlias && command.Aliases.Count > 0
                 ? command.Aliases.Select(value => value.FromEntityRef).Distinct(StringComparer.Ordinal).ToList()
-                : string.IsNullOrWhiteSpace(command.SubjectRef) ? [] : new List<string> { command.SubjectRef };
+                : command.CommandKind == ReviewCommandKind.ReviewRecordedEntities
+                ? command.AcceptedEntityRefs.Concat(command.RejectedEntityRoots).ToList()
+            : string.IsNullOrWhiteSpace(command.SubjectRef) ? [] : new List<string> { command.SubjectRef };
 
         if (command.CommandKind == ReviewCommandKind.ReviewUndo)
             current = RestoreSnapshot(current, _undo, _redo, "MAP_DRAFT_UNDO_UNAVAILABLE");
@@ -1141,6 +1159,9 @@ public sealed partial class UiMapService
         var interaction = draft.Interactions.FirstOrDefault(x => x.InteractionRef == command.SubjectRef);
         switch (command.CommandKind)
         {
+            case ReviewCommandKind.ReviewRecordedEntities:
+                ReviewRecordedEntities(draft,command);
+                break;
             case ReviewCommandKind.ReviewAcceptEntity:
                 if (entity is null) throw new UiMapException("MAP_GRAPH_REF_KIND_INVALID", "The entity to accept was not found.");
                 AcceptEntity(draft, entity);
@@ -1246,6 +1267,40 @@ public sealed partial class UiMapService
             default:
                 throw new UiMapException("MAP_DRAFT_COMMAND_INVALID", "The review command is not supported by this Phase 3 implementation.");
         }
+    }
+
+    private static void ReviewRecordedEntities(UiMapDraft draft,ReviewCommand command)
+    {
+        var source=command.SubjectRef;
+        var included=command.AcceptedEntityRefs;
+        var excluded=command.RejectedEntityRoots;
+        var candidates=included.Concat(excluded).ToArray();
+        if (candidates.Length is <1 or >4096 || candidates.Distinct().Count()!=candidates.Length ||
+            !draft.Sources.Any(s=>s.SourceObservationSetRef==source && s.LocalizationSurfaceWorldObjectRef.Length>0))
+            throw new UiMapException("MAP_DRAFT_COMMAND_INVALID","The recorded review must identify distinct entities from one selected surface.");
+        var entities=draft.Entities.ToDictionary(e=>e.MapEntityRef);
+        foreach(var id in candidates)
+        {
+            if(!entities.TryGetValue(id,out var entry) || entry.EvidenceLinks.Count==0 ||
+                entry.EvidenceLinks.Any(l=>l.SourceObservationSetRef!=source) ||
+                entry.EntityKind is MapEntityKind.MapApplication or MapEntityKind.MapApplicationState)
+                throw new UiMapException("MAP_DRAFT_COMMAND_INVALID","The recorded entity has independent sources or is outside the recorded review.");
+        }
+        // The native reject operation affects descendants. Verify every affected entity is from this
+        // source, and that none was selected for acceptance, before changing any dispositions.
+        var roots=excluded.ToHashSet();
+        var descendants=draft.Entities.ToLookup(e=>e.ParentEntityRef);
+        var queue=new Queue<string>(excluded);
+        while(queue.TryDequeue(out var id))
+            foreach(var child in descendants[id])
+            {
+                if(child.EvidenceLinks.Count==0 || child.EvidenceLinks.Any(l=>l.SourceObservationSetRef!=source) ||
+                    included.Contains(child.MapEntityRef))
+                    throw new UiMapException("MAP_DRAFT_COMMAND_INVALID","A rejected branch would affect a separately witnessed or selected entity.");
+                if(roots.Add(child.MapEntityRef))queue.Enqueue(child.MapEntityRef);
+            }
+        foreach(var id in excluded)RejectEntityTree(draft,id,command.Reason);
+        foreach(var id in included)AcceptEntity(draft,entities[id]);
     }
 
     private static void AcceptEntity(UiMapDraft draft, MapEntity entity)
@@ -1355,6 +1410,13 @@ public sealed partial class UiMapService
             GridMapRevisionRef = request.ReviewedGridMap?.MapRevisionRef ?? "",
         };
         var values = isSnapshot ? snapshot!.WorldObjects : survey!.WorldObjects.Select(x => x.WorldObject);
+        if (request.LocalizationSurfaceWorldObjectRef.Length > 0)
+        {
+            if (!isSnapshot) throw new UiMapException("MAP_SOURCE_SCOPE_INVALID", "A native localization surface requires a snapshot.");
+            try { _ = UIMaps.Protocol.SourceWindowScope.Resolve(snapshot!, request.LocalizationSurfaceWorldObjectRef, target.ExecutableName); }
+            catch (InvalidDataException error) { throw new UiMapException("MAP_SOURCE_SCOPE_INVALID", error.Message); }
+            source.LocalizationSurfaceWorldObjectRef = request.LocalizationSurfaceWorldObjectRef;
+        }
         source.EvidenceRefs.AddRange(values.Select(x => x.WorldObjectId));
         if (isSnapshot && snapshot!.Health?.State != HealthState.Complete)
             source.CoverageLimitations.Add("Snapshot health was not complete; absence claims require separate coverage.");
