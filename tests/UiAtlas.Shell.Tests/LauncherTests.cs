@@ -160,6 +160,13 @@ public sealed class LauncherTests
                     back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.Equal("diagnostics", businessWindow.ActiveRoute);
                     Assert.IsType<DiagnosticsHubView>(((ContentControl)businessWindow.FindName("PageHost")).Content);
+                    businessWindow.Navigate("evaluations");
+                    businessWindow.Navigate("self-improvement-runs");
+                    Assert.Equal("self-improvement-runs", businessWindow.ActiveRoute);
+                    var library = Assert.IsType<TextBlock>(((ContentControl)businessWindow.FindName("PageHost")).Content);
+                    Assert.Equal("organization/self-improvement-runs", library.Text);
+                    back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal("evaluations", businessWindow.ActiveRoute);
                 }
                 finally { businessWindow.Close(); }
                 Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), assembly => assembly.GetName().Name is "UIMaps.Application" or "UIMaps.LocalServices");
@@ -173,10 +180,16 @@ public sealed class LauncherTests
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Shared shell did not complete startup and navigation.");
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
-    private sealed class BusinessUnitHost(IShellHost atlas) : IShellHost, IShellBusinessUnitHost, IShellAssistantHost, IShellPlatformHost
+    private sealed class BusinessUnitHost(IShellHost atlas) : IShellHost, IShellBusinessUnitHost, IShellAssistantHost, IShellPlatformHost, IShellOrganizationHost
     {
         public string ProductName => "MapLock";
         public string BusinessUnitLabel => "Test unit";
+        public string OrganizationId => "existing-organization";
+        public IReadOnlyList<ShellOrganization> Organizations() => [new(OrganizationId, "Existing organization")];
+        public event EventHandler? OrganizationChanged { add { } remove { } }
+        public void SelectOrganization(string? id) { }
+        public FrameworkElement CreateOrganizationView(string route, Window owner, Action<string> navigate)
+            => new TextBlock { Text = "organization/" + route };
         public ExperienceProfileCatalog Profiles => atlas.Profiles;
         public ExperienceProfileId StartupProfile => ExperienceProfileId.Diagnostics;
         public string StartupRoute => "platform-unit";
