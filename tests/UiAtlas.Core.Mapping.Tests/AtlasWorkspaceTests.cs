@@ -47,6 +47,31 @@ public sealed class AtlasWorkspaceTests : IDisposable
         Assert.Equal(bytes, workspace.Service.GetRevision(revision.MapRevisionRef).ToByteArray());
     }
     [Fact]
+    public async Task RecomputedControlIdentitiesOnlyCiteRetainedEntities()
+    {
+        await AtlasMapWorkspace.BuildAsync([await Record()], Map, buildSettings: new(ExperimentalControlIdentity: true));
+        var workspace = AtlasMapWorkspace.Open(Map);
+        var draft = Assert.Single(workspace.Drafts);
+        var byId = draft.Entities.ToDictionary(e => e.MapEntityRef);
+        var rejected = draft.LogicalControlGroups.SelectMany(g => g.SupportingEntityRefs)
+            .First(id => byId[id].EntityKind == MapEntityKind.MapControl && !byId[id].StructurallyNecessary);
+        workspace.Review(Command(draft, ReviewCommandKind.ReviewRejectEntity, rejected));
+        var sources = workspace.Index.Sources.ToDictionary(source => source.SourceRef, source =>
+        {
+            var publication = GetPublicationResponse.Parser.ParseFrom(File.ReadAllBytes(workspace.Resolve(source.PublicationFile)));
+            var objects = publication.Snapshot?.WorldStateSnapshot.WorldObjects.ToArray()
+                ?? publication.Survey.WorldObjects.Select(o => o.WorldObject).ToArray();
+            return (IReadOnlyDictionary<string, WorldObject>)objects.ToDictionary(o => o.WorldObjectId);
+        });
+        workspace.Service.SetControlIdentity(draft.MapDraftRef, true, sources, []);
+        var published = workspace.MarkReady(draft.MapDraftRef, "qualification", requireReview: false);
+        var retained = published.Entities.Select(entity => entity.MapEntityRef).ToHashSet();
+        Assert.DoesNotContain(rejected, retained);
+        Assert.NotEmpty(published.LogicalControlGroups);
+        Assert.All(published.LogicalControlGroups.SelectMany(g => g.SupportingEntityRefs), id => Assert.Contains(id, retained));
+    }
+
+    [Fact]
     public async Task RetainedRecordingBuildsExperimentalMapForQualification()
     {
         var input = Environment.GetEnvironmentVariable("UIMAPS_IDENTITY_MAP_SOURCE");

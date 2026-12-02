@@ -20,7 +20,7 @@ public sealed record TableCaptureSettings(int MaximumImages = 100)
 
 public sealed class TableCaptureSettingsStore(string? path = null)
 {
-    private readonly string _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    private readonly string _path = path ?? Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
         "UiAtlas", "table-capture-settings.json");
     public TableCaptureSettings Load() => !File.Exists(_path) ? new() :
         (JsonSerializer.Deserialize<TableCaptureSettings>(File.ReadAllText(_path))

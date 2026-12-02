@@ -11,7 +11,7 @@ internal static class AtlasCatalogImport
 {
     internal static CatalogImportCandidate[] Inventory(string? directory = null)
     {
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var local = (Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         var roots = directory is null ? new[] { Path.Combine(local, "UIMaps", "atlas-recordings"),
             Path.Combine(Environment.GetEnvironmentVariable("UIMAPS_MAP_DATA_ROOT") ?? Path.Combine(local, "UIMaps", "map"), "workspace-sources") } : [Path.GetFullPath(directory)];
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true };

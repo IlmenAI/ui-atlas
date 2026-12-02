@@ -11,7 +11,7 @@ public sealed record MapVisualEvidence(string SourceObservationSetRef, byte[] Pn
 public sealed class MapVisualEvidenceStore(string? root = null)
 {
     private readonly string _root = root ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UIMaps", "map-visual-evidence");
+        (Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UIMaps", "map-visual-evidence");
 
     public MapVisualEvidence? TryLoad(string sourceObservationSetRef)
     {

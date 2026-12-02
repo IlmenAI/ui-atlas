@@ -61,6 +61,8 @@ public sealed class ObservationNormalizer
                         ], freshness, recorded)));
                     break;
                 case SensorPacket.PayloadOneofCase.Accessibility:
+                    var sourceChildren=UIMaps.Protocol.SourceChildInventory.Index(packet.Accessibility.Nodes);
+                    var reconciled = CrossProviderChildInventory.Index(bundle, packet.Accessibility);
                     observations.AddRange(CheckCancellation(AccessibilityEvidence.Nodes(packet.Accessibility), cancellationToken)
                         .Where(AccessibilityGeometryEvidence.HasSpatialGeometry).Select(node => Create(
                         bundle, packet, ObservationKind.AccessibilityObservation, node.BoundsPx,
@@ -71,6 +73,11 @@ public sealed class ObservationNormalizer
                             .. (node.HasIsControlElement ? new[] { Property("isControlElement", node.IsControlElement.ToString()) } : []),
                             Property("automationId", node.AutomationId),
                             Property("sourceAccessibilityEvidenceId", node.AccessibilityEvidenceId),
+                            .. (sourceChildren.TryGetValue(node.AccessibilityEvidenceId,out var census)
+                                ? new[] { Property(UIMaps.Protocol.SourceChildInventory.Key,census) }
+                                : reconciled.TryGetValue(node.AccessibilityEvidenceId, out var evidence)
+                                    ? new[] { Property(UIMaps.Protocol.SourceChildInventory.Key, evidence.Census),
+                                              Property(CrossProviderChildInventory.ProvenanceKey, evidence.Provenance) } : []),
                             .. (node.RuntimeIdEvidence.Count > 0 ? new[] { Property("runtimeId", string.Join(",", node.RuntimeIdEvidence)) } : []),
                             Property("controlType", node.ControlType),
                             Property("localizedControlType", node.LocalizedControlType),
@@ -87,6 +94,13 @@ public sealed class ObservationNormalizer
                             Property("childCountIncluded", node.ChildCountIncluded.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                             Property("hostedContentOpaque", node.SupportedPatterns.Contains("NativeWindow.HostedContentOpaque").ToString(System.Globalization.CultureInfo.InvariantCulture)),
                             Property("valueEvidence", node.IsPassword ? string.Empty : node.ValueEvidence),
+                            ..(node.HasHasKeyboardFocus ? new[] { Property("hasKeyboardFocus", node.HasKeyboardFocus.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasIsSelected ? new[] { Property("isSelected", node.IsSelected.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasNativeCaretOwnerConfirmed ? new[] { Property("nativeCaretOwnerConfirmed", node.NativeCaretOwnerConfirmed.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasGridRow ? new[] { Property("gridRow", node.GridRow.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasGridColumn ? new[] { Property("gridColumn", node.GridColumn.ToString(System.Globalization.CultureInfo.InvariantCulture)) } : []),
+                            ..(node.HasSelectionEvidence && node.HasIsPassword && !node.IsPassword
+                                ? new[] { Property("selectionEvidence", node.SelectionEvidence) } : []),
                             ..(node.ControlType == "Edit" && node.HasIsPassword && !node.IsPassword && node.HasValueEvidence && node.ValueEvidence.Length == 0
                                 ? new[] { Property("observedEmptyValue", "True") } : Array.Empty<StringProperty>()),
                         ], freshness, recorded)));

@@ -63,6 +63,10 @@ public sealed record CatalogRevisionRecordings(string MapId, string Revision, st
 // Fresh eligibility of an integrity-checked immutable revision, without retransmitting its bytes.
 public sealed record CatalogRevisionEligibility(string RevisionRef, string CanonicalPayloadHash,
     string MapId, string Generation, bool Ready, bool Archived, string ReadAtUtc, int Version = 1);
+// A wire-state fact alone cannot authorize dispatch. It is useful only when the consumer
+// compares it to the exact bytes of a previously canonically verified revision.
+public sealed record CatalogRevisionWireState(string RevisionRef, string WireSha256,
+    string MapId, string Generation, bool Ready, bool Archived, int Version = 1);
 // Original canonical source payloads whose hashes are embedded in the revision.
 // PayloadKind is "snapshot" (WorldStateSnapshot) or "survey" (SurveyScenePublication).
 public sealed record CatalogRawWorldSource(string SourceObservationSetRef, string PayloadKind, string PayloadSha256, string Payload);
@@ -115,6 +119,7 @@ public sealed record CatalogReply
     public CatalogRevision? ExactRevision { get; init; }
     public CatalogRevisionRecordings? RecordingSources { get; init; }
     public CatalogRevisionEligibility? RevisionEligibility { get; init; }
+    public CatalogRevisionWireState? RevisionWireState { get; init; }
     public CatalogRawWorldSource[] RawWorldSources { get; init; } = [];
     public int RawWorldContractVersion { get; init; }
     public CatalogParameterPolicy? Parameterization { get; init; }
@@ -141,5 +146,5 @@ public static class AtlasCatalogLocation
 {
     public static string Resolve(string? root = null) => Path.GetFullPath(root
         ?? Environment.GetEnvironmentVariable("UI-ATLAS_DATA_HOME")
-        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UiAtlas", "Core"));
+        ?? Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UiAtlas", "Core"));
 }

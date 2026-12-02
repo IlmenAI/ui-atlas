@@ -46,6 +46,8 @@ internal static class AtlasCatalogCommand
         token.ThrowIfCancellationRequested();
         switch (request.Operation)
         {
+            case "revision-wire-state":
+                return ReadRevisionWireState(catalog, request, token);
             case "map-build-settings":
                 var buildOptions = new MapBuildSettingsStore().Load();
                 return new() { Root = catalog.Root, BuildSettings = new(buildOptions.MaxNodes, buildOptions.MaxEdges, buildOptions.ExperimentalControlIdentity) };
@@ -190,6 +192,37 @@ internal static class AtlasCatalogCommand
         }
         return result;
     }
+    private static CatalogReply ReadRevisionWireState(LocalArtifactCatalog catalog, CatalogRequest request, CancellationToken token)
+    {
+        const string prefix = "uimaps:map-revision:sha256:";
+        var reference = request.RevisionRef;
+        if (!request.RequireReady || string.IsNullOrWhiteSpace(request.MapId) || reference is null ||
+            !reference.StartsWith(prefix, StringComparison.Ordinal) || reference.Length != prefix.Length + 64 ||
+            reference[prefix.Length..].Any(c => !char.IsAsciiHexDigit(c)))
+            throw new InvalidDataException("An exact assigned map and publication are required.");
+        var graph = catalog.ListMapPaths().SingleOrDefault(path => Path.GetFileNameWithoutExtension(path) == request.MapId)
+            ?? throw new FileNotFoundException("The assigned Atlas map is unavailable.");
+        if (!AtlasMapWorkspace.Exists(graph)) throw new InvalidDataException("The assigned Atlas map has no workspace.");
+        var companion = MapBackendCompanion.PathFor(graph);
+        MapBackendCompanion.RejectLinks(companion);
+        // The existing workspace/catalog writers hold this same file exclusively when changing
+        // the active generation, import, retained mapping, archive, or library deletion state.
+        // Refuse contention. Never answer for a new generation assembled from mixed sidecars.
+        using var lease = new FileStream(Path.Combine(companion, "write.lock"), FileMode.OpenOrCreate, FileAccess.Read, FileShare.Read);
+        var workspace = AtlasMapWorkspace.Open(graph);
+        string? retained = null;
+        var retention = Path.Combine(workspace.DirectoryPath, "retained-replay-revisions.json");
+        if (request.AllowRetainedForReplay && File.Exists(retention))
+            retained = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(retention))?.GetValueOrDefault(reference);
+        var current = workspace.Service.ReadStoredRevisionState(reference, retained, token);
+        if (current is null)
+            return ReadRevision(catalog, request with { Operation = "revision-eligibility" }, token);
+        var ready = current.Ready && !current.Archived && !catalog.IsMapLibraryEntryDeleted(request.MapId, current.SessionRef);
+        token.ThrowIfCancellationRequested();
+        return new() { Root = catalog.Root, RevisionWireState = new(reference,current.WireSha256,request.MapId,
+            Path.GetFileName(workspace.DirectoryPath),ready,current.Archived) };
+    }
+
     private static CatalogReply ReadRevision(LocalArtifactCatalog catalog, CatalogRequest request, CancellationToken token)
     {
         const string prefix = "uimaps:map-revision:sha256:";
@@ -211,7 +244,11 @@ internal static class AtlasCatalogCommand
             if (!AtlasMapWorkspace.Exists(path)) continue;
             var workspace = AtlasMapWorkspace.Open(path);
             UiMapRevision revision;
-            try { revision = workspace.Service.GetRevision(reference); }
+            try
+            {
+                revision = request.Operation == "revision-eligibility" ? workspace.Service.GetRevisionInCanonicalOrder(reference)
+                    : workspace.Service.GetRevision(reference);
+            }
             catch (UIMaps.Map.Core.UiMapException error) when (error.Code == "MAP_REVISION_NOT_FOUND") { continue; }
             // GetRevision validates the stored payload hash and hash-derived
             // revision identity. Do not clone/sort/hash the same large map twice.

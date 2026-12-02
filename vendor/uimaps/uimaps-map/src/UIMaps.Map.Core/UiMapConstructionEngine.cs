@@ -101,6 +101,8 @@ public sealed class UiMapConstructionEngine(StableMapRefAllocator? allocator = n
         var windows = objects.Where(x => x.ObjectKind == WorldObjectKind.WindowObject).ToList();
         var targetWindowMembership = ResolveApplicationMemberWindows(windows, target);
         var targetWindows = targetWindowMembership.Keys
+            .Where(window => source.LocalizationSurfaceWorldObjectRef.Length == 0 ||
+                window.WorldObjectId == source.LocalizationSurfaceWorldObjectRef)
             .OrderByDescending(x => MatchesSeedWindow(x, target))
             .ThenBy(x => x.WorldObjectId, StringComparer.Ordinal)
             .ToList();
@@ -120,6 +122,12 @@ public sealed class UiMapConstructionEngine(StableMapRefAllocator? allocator = n
         {
             if (!inScope.Contains(value.WorldObjectId))
             {
+                if (source.LocalizationSurfaceWorldObjectRef.Length > 0)
+                {
+                    AddDisposition(draft, source, value, DispositionKind.DispositionExcluded, "outside_selected_source_surface",
+                        "The object is retained as source context outside the explicitly selected mapping surface.", [], ReviewState.ReviewAccepted);
+                    continue;
+                }
                 var reason = value.ObjectKind == WorldObjectKind.WindowObject
                     ? ExcludedWindowReason(value, target, targetWindows)
                     : "outside_target_scope";

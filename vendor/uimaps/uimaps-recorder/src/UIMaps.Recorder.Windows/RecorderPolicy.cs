@@ -20,6 +20,8 @@ public sealed record RecorderPolicy(
     public bool UseCachedUia { get; init; }
     public bool ReuseMsaaClientRoot { get; init; }
     public bool CaptureMsaa { get; init; }
+    public const string MissingScopedTabs = "uia_missing_scoped_tabs";
+    public bool MsaaOnlyWhenScopedTabsMissing { get; init; }
     public int MaxNodesPerEpisode { get; init; } = 10_000;
     public int PerProcessConcurrency { get; init; } = 1;
     public int MaxAttempts { get; init; } = 1;
@@ -102,6 +104,8 @@ public sealed record RecorderPolicy(
             RuntimeGroundingWindowScope = value.ResolvedProfileRef?.ProfileId == "runtime-grounding",
             RuntimeRootWindowHandle = value.CaptureScope?.TargetWindowHandleEvidence.FirstOrDefault() ?? string.Empty,
             CaptureMsaa = value.ProviderBudgets.Any(budget => budget.ProviderId == "msaa"),
+            MsaaOnlyWhenScopedTabsMissing = value.ResolvedProfileRef?.ProfileId == "runtime-grounding"
+                && value.FallbackPolicy?.InvokeWhen.Contains(MissingScopedTabs) == true,
             ExhaustiveCoverage = exhaustive,
             MaxNodesPerEpisode = exhaustive ? int.MaxValue : value.MaxNodesPerEpisode,
             PerProcessConcurrency = Math.Max(1, value.SchedulingPolicy?.PerProcessConcurrency ?? 1),

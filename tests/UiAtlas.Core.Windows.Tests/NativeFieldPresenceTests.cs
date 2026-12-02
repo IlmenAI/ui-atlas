@@ -126,6 +126,9 @@ public sealed class NativeFieldPresenceTests
         var node = Node("msaa");
         node.IsReadOnly = false;
 
+        node.HasKeyboardFocus = true;
+        node.IsSelected = true;
+
         NativeMsaaProvider.ReadState(node, () => failure switch
         {
             "missing" => null,
@@ -135,6 +138,8 @@ public sealed class NativeFieldPresenceTests
 
         Assert.False(node.HasIsPassword);
         Assert.False(node.HasIsReadOnly);
+        Assert.False(node.HasHasKeyboardFocus);
+        Assert.False(node.HasIsSelected);
         Assert.Equal(1, node.PropertyCoverage.Attempted);
         Assert.Equal(0, node.PropertyCoverage.Read);
         Assert.Equal(1, node.PropertyCoverage.Failed + node.PropertyCoverage.Unsupported);
@@ -156,6 +161,22 @@ public sealed class NativeFieldPresenceTests
         Assert.Equal(readOnly, node.IsReadOnly);
         Assert.Equal(1, node.PropertyCoverage.Read);
         Assert.Equal(0, node.PropertyCoverage.Failed);
+    }
+
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(0x2, false, true)]
+    [InlineData(0x4, true, false)]
+    [InlineData(0x6, true, true)]
+    [InlineData(0x100000, false, false)]
+    public void MsaaFocusAndSelectionRequireTheirExplicitStateBits(int state, bool focus, bool selected)
+    {
+        var node = Node("msaa");
+        NativeMsaaProvider.ReadState(node, () => state);
+        Assert.True(node.HasHasKeyboardFocus);
+        Assert.Equal(focus, node.HasKeyboardFocus);
+        Assert.True(node.HasIsSelected);
+        Assert.Equal(selected, node.IsSelected);
     }
 
     private static AccessibilityNodeRecord Merge(AccessibilityNodeRecord target, AccessibilityNodeRecord fallback)

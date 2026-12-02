@@ -351,6 +351,7 @@ public sealed class IsolatedAccessibilityProbe(IProviderProcessRunner runner, bo
             var globalAcquired = false;
             var reservedNodes = 0;
             AccessibilityPacket? finalPacket = null;
+            var captureMsaa = policy.MappingCheckpoint || policy.CaptureMsaa && !policy.MsaaOnlyWhenScopedTabsMissing;
             var healthValues = new List<Health>();
             var rawResponses = new List<RawProviderResponse>();
             try
@@ -422,6 +423,8 @@ public sealed class IsolatedAccessibilityProbe(IProviderProcessRunner runner, bo
                         packet.ProviderAttempts.Add(attempt.Clone());
                         rawResponses.Add(new() { Attempt = attempt.Clone(), WindowEvidenceId = window.WindowEvidenceId,
                             Packet = packet.Clone() });
+                        if (policy.CaptureMsaa && policy.MsaaOnlyWhenScopedTabsMissing && MissingTabsOnAssignedWindow(policy, window, packet))
+                            captureMsaa = true;
                         finalPacket = AccessibilityPacketMerger.Merge(packet, nativePacket, reservedNodes);
                         healthValues.Add(packet.Health.Clone());
                         break;
@@ -465,16 +468,17 @@ public sealed class IsolatedAccessibilityProbe(IProviderProcessRunner runner, bo
                     }
                 }
 
-                if (policy.CaptureMsaa || policy.MappingCheckpoint)
+                if (captureMsaa)
                 {
                     aggregateCts.Token.ThrowIfCancellationRequested();
+                    var reuseClientRoot = policy.ReuseMsaaClientRoot || policy.MsaaOnlyWhenScopedTabsMissing;
                     var attempt = new ProviderAttemptOutcome { AttemptId = Guid.NewGuid().ToString("N"),
                         CaptureWindowId = captureWindowId, ProviderId = "msaa", StartedAt = DateTimeOffset.UtcNow.ToString("O"),
-                        WorkerVersion = policy.ReuseMsaaClientRoot ? "msaa-root-reuse/1" : "1.0.0", WorkerArchitecture = RuntimeInformation.ProcessArchitecture.ToString() };
+                        WorkerVersion = reuseClientRoot ? "msaa-root-reuse/1" : "1.0.0", WorkerArchitecture = RuntimeInformation.ProcessArchitecture.ToString() };
                     AccessibilityPacket response;
                     try
                     {
-                        response = await runner.RunAsync(new ProbeRequest(policy.ReuseMsaaClientRoot ? "msaa-root-reuse" : "msaa", 0, 0, 0, 0, hwnd,
+                        response = await runner.RunAsync(new ProbeRequest(reuseClientRoot ? "msaa-root-reuse" : "msaa", 0, 0, 0, 0, hwnd,
                             window.WindowEvidenceId, reservedNodes, policy.MaxUiaDepth, 0), AccessibilityPacket.Parser,
                             policy.UiaPerWindowDeadline, aggregateCts.Token).ConfigureAwait(false);
                         cancellationToken.ThrowIfCancellationRequested();
@@ -585,6 +589,20 @@ public sealed class IsolatedAccessibilityProbe(IProviderProcessRunner runner, bo
 
     private static Health AggregateTimeoutHealth() => ProtocolHealth.Single(HealthState.TimedOut,
         "RECORDER_UIA_TIMEOUT", "Accessibility capture exceeded its aggregate deadline.", "accessibility", true);
+
+    private static bool MissingTabsOnAssignedWindow(RecorderPolicy policy, WindowObservationRecord window, AccessibilityPacket uia)
+    {
+        if (!policy.RuntimeGroundingWindowScope || policy.TargetWindowHandleEvidence.Count != 1
+            || !window.IsForeground || !window.IsVisible || window.IsMinimized || window.IsCloakedOrUnavailable
+            || window.IsOwnedWindow || window.IsToolWindow || window.RootOwnerHandleEvidence != window.WindowHandleEvidence
+            || window.WindowHandleEvidence != policy.RuntimeRootWindowHandle || window.ProcessInstanceEvidence.Length == 0
+            || window.ProcessInstanceEvidence != policy.TargetProcessInstanceEvidence) return false;
+        if (uia.Health?.State is not (HealthState.Complete or HealthState.Partial) || uia.NodeLimited || uia.DepthLimited
+            || uia.TimeLimited || uia.WindowLimited || uia.TraversalFrontier.Count > 0 || uia.Nodes.Count == 0
+            || uia.NodesObserved != uia.Nodes.Count || uia.NodesIncluded != uia.Nodes.Count) return false;
+        return uia.Nodes.All(n => n.ProviderId == "uia" && n.WindowEvidenceId == window.WindowEvidenceId
+            && n.ControlType is not ("Tab" or "TabItem"));
+    }
 
     private static string WindowId(WindowObservationRecord value) => string.IsNullOrWhiteSpace(value.CaptureWindowId) ? value.WindowEvidenceId : value.CaptureWindowId;
 

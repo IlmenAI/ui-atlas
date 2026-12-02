@@ -470,7 +470,7 @@ internal sealed partial class RecordingHighlightOverlay
             SourceFrame: retainedHost is null ? null : GridEvidenceFrame!.Sequence, SourceEvidenceId: retainedHost?.RuntimeId);
         _gridExplorationActive = true;
         _mapperRevision++;
-        var directory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        var directory = System.IO.Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
             "UiAtlas", "GridExplorations", Guid.NewGuid().ToString("N"));
         var recorderHidden = false;
         var overlayHidden = false;

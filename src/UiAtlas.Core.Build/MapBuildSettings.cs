@@ -21,7 +21,7 @@ public sealed record MapBuildSettings(int MaxNodes = 10_000_000, int MaxEdges = 
 
 public sealed class MapBuildSettingsStore(string? path = null)
 {
-    private readonly string _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UiAtlas", "map-build-settings.json");
+    private readonly string _path = path ?? Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UiAtlas", "map-build-settings.json");
     public MapBuildSettings Load()
     {
         var value = File.Exists(_path) ? JsonSerializer.Deserialize<MapBuildSettings>(File.ReadAllText(_path))

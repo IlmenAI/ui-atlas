@@ -9,7 +9,7 @@ public sealed record RecordingProfileSettings(string ActiveProfileId = "deep-sur
 /// <summary>Atlas-local overrides over the shared Recorder catalog; never changes shipped profiles.</summary>
 public sealed class RecordingProfileSettingsStore(string? path = null)
 {
-    private readonly string _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UiAtlas", "recording-profiles.json");
+    private readonly string _path = path ?? Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UiAtlas", "recording-profiles.json");
     public static ConsumerLimits Consumer { get; } = new(16 * 1024 * 1024, CaptureSizeLimits.MaximumEpisodeBytes, true);
 
     public static IReadOnlyList<CaptureProfileDescriptor> Profiles()

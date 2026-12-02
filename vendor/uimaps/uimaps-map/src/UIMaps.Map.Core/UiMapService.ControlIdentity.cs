@@ -35,7 +35,10 @@ public sealed partial class UiMapService
             var knowledge = (reviewedKnowledge ?? new ControlIdentityKnowledgeStore().Load()).Where(r => r.Enabled &&
                 WindowsExecutableIdentity.ProcessName(r.Executable).Equals(WindowsExecutableIdentity.ProcessName(session.Target.ExecutableName), StringComparison.OrdinalIgnoreCase)).ToArray();
             draft.ControlIdentityKnowledge.AddRange(knowledge.Select(ControlIdentityKnowledge.Serialize));
-            draft.LogicalControlGroups.AddRange(LogicalControlIdentity.Build(session.Target.ExecutableName, draft.Entities, sources, knowledge));
+            // Published revisions omit rejected entities. Their raw observations
+            // remain available for collision checks, but cannot support a definition.
+            var retained = draft.Entities.Where(entity => entity.ReviewState != ReviewState.ReviewRejected);
+            draft.LogicalControlGroups.AddRange(LogicalControlIdentity.Build(session.Target.ExecutableName, retained, sources, knowledge));
         }
         draft.Version++; draft.UpdatedAt = Now();
         draft.Etag = UiMapCanonicalizer.HashDraft(draft);

@@ -13,7 +13,7 @@ public sealed record TableCaptureDuration(int Minutes = 10)
 
 public sealed class TableCaptureDurationStore(string? path = null)
 {
-    private readonly string _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    private readonly string _path = path ?? Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)),
         "UiAtlas", "table-capture-duration.json");
 
     public TableCaptureDuration Load()

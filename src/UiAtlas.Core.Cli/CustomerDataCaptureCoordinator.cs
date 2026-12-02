@@ -51,7 +51,7 @@ internal static partial class CustomerDataCaptureCoordinator
             mapDirectory,
             Path.GetFileNameWithoutExtension(mapPath) + ".customer-data",
             SafeSegment(sessionId));
-        var snapshotDirectory = Path.Combine(Path.GetTempPath(), "ui-atlas-customer-snapshot-" + Guid.NewGuid().ToString("N"));
+        var snapshotDirectory = Path.Combine(UiAtlas.Core.Recording.RecordingBundleWriter.TemporaryDirectory, "ui-atlas-customer-snapshot-" + Guid.NewGuid().ToString("N"));
         try
         {
             if (Directory.Exists(packageDirectory))
@@ -256,8 +256,8 @@ internal static partial class CustomerDataCaptureCoordinator
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         candidates.Add(Path.Combine(AppContext.BaseDirectory, "migration-firebird", "fbembed.dll"));
-        candidates.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UiAtlas", "Runtimes", "Firebird21", "fbembed.dll"));
-        candidates.Add(Path.Combine(Path.GetTempPath(), "ui-atlas-firebird-probe", "firebird-2.1.7-embed-extracted", "fbembed.dll"));
+        candidates.Add(Path.Combine((Environment.GetEnvironmentVariable("UIMAPS_LOCAL_DATA") ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)), "UiAtlas", "Runtimes", "Firebird21", "fbembed.dll"));
+        candidates.Add(Path.Combine(UiAtlas.Core.Recording.RecordingBundleWriter.TemporaryDirectory, "ui-atlas-firebird-probe", "firebird-2.1.7-embed-extracted", "fbembed.dll"));
         return candidates.FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path));
     }
 
