@@ -4,6 +4,7 @@ using UiAtlas.Core.Contracts;
 using UiAtlas.Core.Mapping.Atlas;
 using UiAtlas.Core.Recording;
 using UiAtlas.Core.Storage;
+using UIMaps.Protocol.V3;
 
 namespace UiAtlas.Core.Cli;
 
@@ -20,7 +21,7 @@ internal static class AtlasCatalogImport
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(2000).Select(path => new CatalogImportCandidate(path,
                 Path.GetExtension(path) == ".mlrec" ? "Recording" : "Atlas workspace", new FileInfo(path).Length)).ToArray();
     }
-    internal static CatalogReply Import(LocalArtifactCatalog catalog, string source, CancellationToken token)
+    internal static CatalogReply Import(LocalArtifactCatalog catalog, string source, CancellationToken token, UiMapRevision? expectedRevision = null)
     {
         source = Path.GetFullPath(source);
         catalog.EnsureSafe();
@@ -35,7 +36,11 @@ internal static class AtlasCatalogImport
         if (!Path.GetExtension(source).Equals(".atlasmap", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Import a .mlrec recording or .atlasmap workspace.");
         var id = "import-" + Hash(source)[..24];
         var map = catalog.MapPath(id);
-        if (File.Exists(map)) return new() { Root = catalog.Root, MapId = id, Message = "This workspace is already in the Atlas library." };
+        if (File.Exists(map))
+        {
+            if (expectedRevision is not null) ValidateRevision(AtlasMapWorkspace.Open(map), expectedRevision);
+            return new() { Root = catalog.Root, MapId = id, Message = "This workspace is already in the Atlas library." };
+        }
         if (Directory.Exists(AtlasMapWorkspace.RootFor(map))) throw new IOException("An incomplete import already occupies this destination. Inspect it before retrying.");
         var staging = Path.Combine(catalog.Root, ".import-" + Guid.NewGuid().ToString("N"));
         var copied = false;
@@ -43,6 +48,13 @@ internal static class AtlasCatalogImport
         {
             var imported = AtlasMapPackage.Import(source, staging, allowSensitiveEvidence: true);
             var workspace = AtlasMapWorkspace.Open(imported);
+            if (expectedRevision is not null)
+            {
+                ValidateRevision(workspace, expectedRevision);
+                if (!workspace.Index.Sessions.Any(s => workspace.Service.GetSession(s.SessionRef).PublishedMapRevisionRef == expectedRevision.MapRevisionRef &&
+                    workspace.Service.IsPublishedDraftCurrent(s.DraftRef)))
+                    throw new InvalidDataException("The advertised revision has no corresponding editable session in this workspace.");
+            }
             var recordings = workspace.Index.BundleFiles.Select(file => ImportRecording(catalog, workspace.Resolve(file), token)).ToArray();
             token.ThrowIfCancellationRequested();
             MapBackendCompanion.Copy(imported, map, id); copied = true;
@@ -64,6 +76,12 @@ internal static class AtlasCatalogImport
         }
         finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
     }
+    private static void ValidateRevision(AtlasMapWorkspace workspace, UiMapRevision expected)
+    {
+        if (!expected.Equals(workspace.Service.GetRevision(expected.MapRevisionRef)))
+            throw new InvalidDataException("The workspace revision differs from the verified release.");
+    }
+
     internal static LogicalMapSessionRecording ImportRecording(LocalArtifactCatalog catalog, string source, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

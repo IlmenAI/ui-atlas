@@ -442,7 +442,7 @@ public partial class ShellWindow : Window
 
     private MapsView CreateMapsView()
     {
-        var view = new MapsView(_launcher, _host.Maps, _applicationDiscovery);
+        var view = new MapsView(_launcher, _host.Maps, _applicationDiscovery) { SharingEnabled = true };
         view.LaunchCompleted += (_, result) => ReportLaunch(result);
         return view;
     }

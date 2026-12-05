@@ -15,6 +15,16 @@ public static class AtlasMapProjection
     public static UiKnowledgeGraph Create(AtlasMapWorkspace workspace, MapBuildSettings? buildSettings = null)
         => Create(workspace, workspace.Index, workspace.Drafts, buildSettings, null, default);
 
+    public static UiKnowledgeGraph FromSharedRevision(UiMapRevision revision, string mapId)
+    {
+        // Atlas observation graphs require original recording evidence. The catalog
+        // projection identifies the application; all map entities live in the native revision.
+        GraphNode[] nodes = [new(mapId, GraphNodeKind.Application, "", mapId, Limit(revision.Target.DisplayName),
+            [new("layer", "shared"), new("mapRevisionRef", revision.MapRevisionRef)], [])];
+        return new(new(FormatVersions.Graph, FormatVersions.Tool, mapId, DateTimeOffset.UtcNow, revision.MapRevisionRef,
+            GraphSemantics.ComputeHash(nodes, []), FormatVersions.FullEvidenceProfile, [revision.MapRevisionRef], mapId), nodes, []);
+    }
+
     public static UiKnowledgeGraph ForRevision(AtlasMapWorkspace workspace, UiMapRevision revision, CancellationToken token)
     {
         var retained = revision.Sources.ToDictionary(s => s.SourceObservationSetRef, StringComparer.Ordinal);

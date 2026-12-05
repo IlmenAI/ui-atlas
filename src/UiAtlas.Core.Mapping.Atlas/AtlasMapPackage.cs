@@ -11,13 +11,17 @@ namespace UiAtlas.Core.Mapping.Atlas;
 public static class AtlasMapPackage
 {
     private static readonly BundleLimits Limits = new(MaxEntries: 100_000, MaxEntryBytes: 512L * 1024 * 1024, MaxTotalBytes: 4L * 1024 * 1024 * 1024);
-    public static void Export(string mapPath, string archivePath, bool includeSensitiveEvidence)
+    public static void Export(string mapPath, string archivePath, bool includeSensitiveEvidence, string? expectedRevision = null)
     {
         if (!includeSensitiveEvidence) throw new ArgumentException("A full workspace contains screenshots and raw text. Explicit sensitive-evidence acknowledgement is required; use revision export for graph-only interchange.");
         var workspace = AtlasMapWorkspace.Open(mapPath);
         var root = AtlasMapWorkspace.RootFor(mapPath);
         using var lease = new FileStream(Path.Combine(root, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (AtlasMapWorkspace.Open(mapPath).DirectoryPath != workspace.DirectoryPath) throw new IOException("Map changed; retry export.");
+        if (expectedRevision is not null && !workspace.Index.Sessions.Any(binding =>
+            workspace.Service.GetSession(binding.SessionRef).PublishedMapRevisionRef == expectedRevision &&
+            workspace.Service.IsPublishedDraftCurrent(binding.DraftRef)))
+            throw new InvalidDataException("The workspace changed. Mark the current draft Ready before sharing it.");
         MapBackendCompanion.RejectLinks(workspace.DirectoryPath);
         var files = Directory.EnumerateFiles(workspace.DirectoryPath, "*", SearchOption.AllDirectories).ToArray();
         if (files.Length + 2 > Limits.MaxEntries || files.Sum(file => new FileInfo(file).Length) > Limits.MaxTotalBytes)

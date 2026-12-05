@@ -7,6 +7,7 @@ namespace UiAtlas.Shell.Catalog;
 
 public sealed class AtlasMapsLibrarySource(AtlasCatalogClient client) : IMapsLibrarySource
 {
+    internal AtlasCatalogClient Client => client;
     private string? _version;
     private IReadOnlyList<MapsLibraryRecord> _records = [];
     public async Task<IReadOnlyList<MapsLibraryRecord>> LoadAsync(CancellationToken token)

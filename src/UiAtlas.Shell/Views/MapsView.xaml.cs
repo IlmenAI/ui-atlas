@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Runtime.InteropServices;
+using UiAtlas.Shell.Catalog;
 using UIMaps.Application.Core;
 
 namespace UIMaps.Application.Views;
@@ -25,6 +26,7 @@ public partial class MapsView : UserControl, UiAtlas.Shell.IShellBackNavigation
         }
     }
 
+    private readonly IMapsLibrarySource _sharingSource;
     private readonly IUiMapsCapabilityLauncher _launcher;
     private readonly IRecordableApplicationDiscovery _applicationDiscovery;
     private CancellationTokenSource? _load;
@@ -41,6 +43,7 @@ public partial class MapsView : UserControl, UiAtlas.Shell.IShellBackNavigation
         IRecordableApplicationDiscovery? applicationDiscovery = null)
     {
         _launcher = launcher;
+        _sharingSource = source;
         _applicationDiscovery = applicationDiscovery ?? new RecordableApplicationDiscovery();
         ViewModel = new MapsLibraryViewModel(source);
         DataContext = ViewModel;
@@ -49,17 +52,31 @@ public partial class MapsView : UserControl, UiAtlas.Shell.IShellBackNavigation
         Unloaded += MapsView_Unloaded;
     }
 
+    private MapSharingView? _sharing;
+    internal bool SharingEnabled { get; init; }
+    private void Sharing_Click(object sender, RoutedEventArgs e) => ShowSharing();
+    private void ShowSharing(MapsLibraryRecord? publish = null)
+    {
+        _sharing = new MapSharingView(_sharingSource, OpenMapViewer, () => CanGoBackChanged?.Invoke(this, EventArgs.Empty), publish);
+        ApplicationDetailsPanel.Visibility = Visibility.Collapsed;
+        SharingPanel.Content = _sharing;
+        ApplicationsPanel.Visibility = Visibility.Collapsed;
+        SharingPanel.Visibility = Visibility.Visible;
+        CanGoBackChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     internal MapsLibraryViewModel ViewModel { get; }
     public event EventHandler<CapabilityLaunchResult>? LaunchCompleted;
     public event EventHandler? CanGoBackChanged;
     public string? InitialApplicationRef { get; init; }
     public bool AllowRecording { get; init; } = true;
-    public bool CanGoBack => !string.IsNullOrWhiteSpace(_selectedApplicationRef);
+    public bool CanGoBack => _sharing is not null || !string.IsNullOrWhiteSpace(_selectedApplicationRef);
 
     private async void MapsView_Loaded(object sender, RoutedEventArgs e)
     {
         if (_loaded) return;
         _loaded = true;
+        SharingEntry.Visibility = SharingEnabled ? Visibility.Visible : Visibility.Collapsed;
         _load = new CancellationTokenSource();
         _owner = Window.GetWindow(this);
         if (_owner is not null) _owner.Activated += OwnerActivated;
@@ -239,6 +256,12 @@ public partial class MapsView : UserControl, UiAtlas.Shell.IShellBackNavigation
     {
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = placement };
         var open = new MenuItem { Header = "Open UI Map" }; open.Click += (_, _) => OpenMapViewer(map.Record); menu.Items.Add(open); menu.Items.Add(new Separator());
+        if (SharingEnabled && map.Record.Entry.IsReady && !map.IsArchived && map.Record.Entry.MapDraftRef.Length > 0)
+        {
+            var publish = new MenuItem { Header = "Publish to GitHub…" };
+            publish.Click += (_, _) => ShowSharing(map.Record);
+            menu.Items.Add(publish);
+        }
         if (AllowRecording && !map.IsArchived && !string.IsNullOrEmpty(map.Record.CatalogGeneration) && map.Record.Entry.MapDraftRef.Length > 0)
         {
             var record = new MenuItem { Header = "Record more observations…" };
@@ -372,9 +395,22 @@ public partial class MapsView : UserControl, UiAtlas.Shell.IShellBackNavigation
             await RunUiMapRecordingAsync(target);
     }
 
-    public void GoBack()
+    public async void GoBack()
     {
         if (!CanGoBack) return;
+        if (_sharing is not null)
+        {
+            if (_sharing.Back()) return;
+            _sharing = null;
+            SharingPanel.Content = null;
+            SharingPanel.Visibility = Visibility.Collapsed;
+            if (_selectedApplicationRef is null) ApplicationsPanel.Visibility = Visibility.Visible;
+            else ApplicationDetailsPanel.Visibility = Visibility.Visible;
+            CanGoBackChanged?.Invoke(this, EventArgs.Empty);
+            await ViewModel.RefreshAsync(_load?.Token ?? CancellationToken.None);
+            RefreshSelectedApplication();
+            return;
+        }
         _selectedApplicationRef = null;
         ApplicationDetailsPanel.DataContext = null;
         ApplicationDetailsPanel.Visibility = Visibility.Collapsed;
@@ -388,9 +424,17 @@ public partial class MapsView : UserControl, UiAtlas.Shell.IShellBackNavigation
         OpenMapViewer(map.Record);
     }
 
-    private void OpenMapViewer(MapsLibraryRecord record)
+    private async void OpenMapViewer(MapsLibraryRecord record)
     {
-        if (_launcher.OpenMap(record) is { } result)
+        var revisionOnly = record.CatalogMapId?.StartsWith("shared-", StringComparison.Ordinal) == true && string.IsNullOrEmpty(record.Entry.MapDraftRef);
+        if (revisionOnly && record.IsSummary)
+        {
+            var library = _sharingSource as AtlasMapsLibrarySource ?? new AtlasMapsLibrarySource(new AtlasCatalogClient());
+            try { record = await library.LoadDetailsAsync(record, _load?.Token ?? CancellationToken.None); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error) { Launch(new(false, error.Message)); return; }
+        }
+        if (!revisionOnly && _launcher.OpenMap(record) is { } result)
         {
             Launch(result);
             return;

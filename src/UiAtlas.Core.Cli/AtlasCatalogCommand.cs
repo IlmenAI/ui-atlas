@@ -153,6 +153,8 @@ internal static class AtlasCatalogCommand
                 var graph = await AtlasMapWorkspace.BuildAsync(recordings, mapPath, mapId, token, buildSettings: new MapBuildSettingsStore().Load());
                 return new() { Root = catalog.Root, MapId = mapId, Nodes = graph.Nodes.Count, Edges = graph.Edges.Count,
                     Message = $"Draft ready: {graph.Nodes.Count:N0} nodes and {graph.Edges.Count:N0} edges. Open map to review it." };
+            case "sharing-export": return AtlasSharing.Export(catalog, request, token);
+            case "sharing-install": return AtlasSharing.Install(catalog, request, token);
             case "legacy-inventory": return new() { Root = catalog.Root, Imports = AtlasCatalogImport.Inventory(request.SourcePath) };
             case "import": return AtlasCatalogImport.Import(catalog, request.SourcePath ?? throw new ArgumentException("Select an artifact to import."), token);
             case "map-delete":

@@ -51,6 +51,7 @@
 
                 <Grid Grid.Row="1" Margin="0,30,0,12">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Button x:Name="SharingEntry" Visibility="Collapsed" HorizontalAlignment="Left" Content="Map sharing" Style="{StaticResource SecondaryActionButtonStyle}" Click="Sharing_Click" />
                     <Grid Grid.Row="1" Margin="0,14,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="2*" />
@@ -286,5 +287,6 @@
                 </Grid>
             </ScrollViewer>
         </Border>
+        <ContentControl x:Name="SharingPanel" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     </Grid>
 </UserControl>
