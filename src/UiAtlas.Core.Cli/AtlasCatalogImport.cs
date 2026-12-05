@@ -38,7 +38,14 @@ internal static class AtlasCatalogImport
         var map = catalog.MapPath(id);
         if (File.Exists(map))
         {
-            if (expectedRevision is not null) ValidateRevision(AtlasMapWorkspace.Open(map), expectedRevision);
+            if (expectedRevision is not null)
+            {
+                var existing = AtlasMapWorkspace.Open(map);
+                ValidateRevision(existing, expectedRevision);
+                foreach (var binding in existing.Index.Sessions.Where(s =>
+                    existing.Service.GetSession(s.SessionRef).PublishedMapRevisionRef == expectedRevision.MapRevisionRef))
+                    catalog.RestoreImportedLibraryEntry(id, binding.SessionRef);
+            }
             return new() { Root = catalog.Root, MapId = id, Message = "This workspace is already in the Atlas library." };
         }
         if (Directory.Exists(AtlasMapWorkspace.RootFor(map))) throw new IOException("An incomplete import already occupies this destination. Inspect it before retrying.");

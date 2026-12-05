@@ -80,6 +80,7 @@ internal static class AtlasSharing
                 File.Move(stageGraph, graph);
             }
             _ = AtlasMapWorkspace.Open(graph).Service.GetRevision(revision.MapRevisionRef);
+            catalog.RestoreImportedLibraryEntry(id, revision.MapRevisionRef);
             return new() { Root = catalog.Root, MapId = id, Revision = revision.MapRevisionRef };
         }
         finally { Directory.Delete(stage, true); }

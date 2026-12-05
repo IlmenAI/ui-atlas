@@ -410,10 +410,14 @@ internal static class AtlasCatalogCommand
         var workspace = AtlasMapWorkspace.Open(path);
         if (request.Generation != Path.GetFileName(workspace.DirectoryPath)) throw new IOException("This map changed in another app. Refresh Maps and retry.");
         var entry = MapLibraryEntry.Parser.ParseFrom(Convert.FromBase64String(request.Entry ?? ""));
-        if (workspace.Index.Sessions.All(session => session.DraftRef != entry.MapDraftRef) || entry.MapDraftRef != request.DraftRef)
+        var sharedRevision = workspace.Index.Sessions.Count == 0 && string.IsNullOrEmpty(entry.MapDraftRef) &&
+            string.IsNullOrEmpty(entry.MappingSessionRef) && entry.LatestMapRevisionRef.Length > 0 &&
+            request.MapId == "shared-" + workspace.Service.GetRevision(entry.LatestMapRevisionRef).CanonicalPayloadHash;
+        if ((!sharedRevision && workspace.Index.Sessions.All(session => session.DraftRef != entry.MapDraftRef)) || entry.MapDraftRef != request.DraftRef)
             throw new InvalidDataException("The selected entry does not belong to this Atlas workspace.");
         token.ThrowIfCancellationRequested();
-        if (request.Operation == "ready")
+        if (sharedRevision && request.Operation == "publish") throw new InvalidOperationException("Publishing requires an editable workspace.");
+        if (request.Operation == "ready" && !sharedRevision)
             return new() { Root = catalog.Root, Revision = Encode(workspace.MarkReady(entry.MapDraftRef, "local-user:atlas",
                 new MapReadinessSettingsStore(catalog.Root).Load().RequireReview)) };
         UiMapRevision? revision = null;
@@ -425,7 +429,7 @@ internal static class AtlasCatalogCommand
             {
                 case "archive": service.ArchiveLibraryEntries(new ArchiveMapLibraryEntriesRequest { RequestId = Guid.NewGuid().ToString("N"), ArchivedBy = "local-user:atlas", Entries = { entry } }); break;
                 case "restore": service.RestoreLibraryEntries(new RestoreMapLibraryEntriesRequest { RequestId = Guid.NewGuid().ToString("N"), RestoredBy = "local-user:atlas", Entries = { entry } }); break;
-                case "draft": service.SetLibraryReadiness(new SetMapLibraryReadinessRequest { RequestId = Guid.NewGuid().ToString("N"), ChangedBy = "local-user:atlas", Entry = entry, Ready = false }); break;
+                case "ready": case "draft": service.SetLibraryReadiness(new SetMapLibraryReadinessRequest { RequestId = Guid.NewGuid().ToString("N"), ChangedBy = "local-user:atlas", Entry = entry, Ready = request.Operation == "ready" }); break;
             }
         });
         return new() { Root = catalog.Root, Revision = Encode(revision) };

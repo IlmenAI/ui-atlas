@@ -105,7 +105,11 @@ public sealed class LocalArtifactCatalog
         return new(System.Text.Json.JsonSerializer.Deserialize<string[]>(File.ReadAllText(path)) ?? [], StringComparer.Ordinal);
     }
     public bool IsMapLibraryEntryDeleted(string id, string subject) => RemovedEntries(id).Contains(subject);
-    public void DeleteMapLibraryEntry(string id, string subject, Action validate)
+    public void DeleteMapLibraryEntry(string id, string subject, Action validate) =>
+        SetLibraryEntryDeletion(id, subject, true, validate);
+    public void RestoreImportedLibraryEntry(string id, string subject) =>
+        SetLibraryEntryDeletion(id, subject, false, null);
+    private void SetLibraryEntryDeletion(string id, string subject, bool deleted, Action? validate)
     {
         if (string.IsNullOrWhiteSpace(subject) || subject.Length > 1024) throw new InvalidDataException("A stable Map library identity is required.");
         EnsureCatalogDirectoriesSafe();
@@ -113,8 +117,9 @@ public sealed class LocalArtifactCatalog
         var root = MapBackendCompanion.PathFor(map);
         if (Directory.Exists(root)) MapBackendCompanion.RejectLinks(root);
         using var lease = Directory.Exists(root) ? new FileStream(Path.Combine(root, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None) : null;
-        validate();
-        var removed = RemovedEntries(id); removed.Add(subject);
+        validate?.Invoke();
+        var removed = RemovedEntries(id);
+        if (!(deleted ? removed.Add(subject) : removed.Remove(subject))) return;
         var target = LibraryDeletionPath(id); var temporary = target + "." + Guid.NewGuid().ToString("N");
         try { File.WriteAllText(temporary, System.Text.Json.JsonSerializer.Serialize(removed.Order(StringComparer.Ordinal))); File.Move(temporary, target, true); }
         finally { if (File.Exists(temporary)) DeleteFileIfPresent(temporary, MapsDirectory); }

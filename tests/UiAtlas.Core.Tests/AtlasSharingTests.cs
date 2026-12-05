@@ -36,6 +36,17 @@ public sealed class AtlasSharingTests
         Assert.True(wire.RevisionWireState?.Ready ?? wire.RevisionEligibility?.Ready);
         var immutable = Assert.Single((await AtlasCatalogCommand.ExecuteAsync(new("maps-summary", consumer))).Maps);
         Assert.Null(immutable.Draft);
+        var lifecycle = new CatalogRequest("archive", consumer, MapId: installed, DraftRef: "", Entry: immutable.Entry, Generation: immutable.Generation);
+        await AtlasCatalogCommand.ExecuteAsync(lifecycle);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AtlasCatalogCommand.ExecuteAsync(read));
+        await AtlasCatalogCommand.ExecuteAsync(lifecycle with { Operation = "restore" });
+        await AtlasCatalogCommand.ExecuteAsync(lifecycle with { Operation = "draft" });
+        await AtlasCatalogCommand.ExecuteAsync(lifecycle with { Operation = "ready" });
+        var refreshed = Assert.Single((await AtlasCatalogCommand.ExecuteAsync(new("maps", consumer))).Maps);
+        await AtlasCatalogCommand.ExecuteAsync(lifecycle with { Operation = "map-delete", Entry = refreshed.Entry });
+        Assert.Empty((await AtlasCatalogCommand.ExecuteAsync(new("maps", consumer))).Maps);
+        Assert.Equal(installed, (await AtlasCatalogCommand.ExecuteAsync(install)).MapId);
+        Assert.Equal(exact.Payload, (await AtlasCatalogCommand.ExecuteAsync(read)).ExactRevision!.Payload);
         await Assert.ThrowsAsync<IOException>(() => AtlasCatalogCommand.ExecuteAsync(export with { Root = consumer, MapId = installed }));
         File.Delete(Path.Combine(stage, "revision.uimap"));
         await AtlasCatalogCommand.ExecuteAsync(export with { IncludeRecordingSources = true });
